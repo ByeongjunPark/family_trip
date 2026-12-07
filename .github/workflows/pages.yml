@@ -27,10 +27,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Inject API_URL into js/config.js
+      - name: Inject API_URL / GOOGLE_MAPS_KEY into js/config.js
         env:
           API_URL: ${{ vars.API_URL }}
+          GOOGLE_MAPS_KEY: ${{ vars.GOOGLE_MAPS_KEY }}
         run: |
+          if [ -n "$GOOGLE_MAPS_KEY" ]; then
+            if ! echo "$GOOGLE_MAPS_KEY" | grep -Eq '^[A-Za-z0-9_-]+$'; then
+              echo "::error::GOOGLE_MAPS_KEY 형식이 올바르지 않아요"; exit 1
+            fi
+            sed -i "s|GOOGLE_MAPS_KEY: ''|GOOGLE_MAPS_KEY: '${GOOGLE_MAPS_KEY}'|" js/config.js
+            echo "GOOGLE_MAPS_KEY 주입 완료"
+          fi
           if [ -n "$API_URL" ]; then
             if ! echo "$API_URL" | grep -Eq '^https://script\.google(usercontent)?\.com/[A-Za-z0-9/_.?=&-]+$'; then
               echo "::error::API_URL 이 Apps Script 웹 앱 URL 형식이 아니에요"; exit 1

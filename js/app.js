@@ -135,78 +135,88 @@
   ];
   const FIELDS = {
     trips: () => [
-      { k: 'title', label: '여행 이름', req: true, ph: '예: 제주도 봄나들이' },
-      { k: 'destination', label: '여행지', ph: '예: 제주', half: true },
-      { k: 'country', label: '나라', ph: '예: 한국', half: true },
+      { k: 'title', label: '여행 이름', req: true, ph: '예: 후쿠오카 가족여행, 제주도 봄나들이' },
+      { k: 'destination', label: '여행지', ph: '예: 후쿠오카', half: true },
+      { k: 'country', label: '나라', ph: '예: 일본', half: true, list: ['한국', '일본', '대만', '태국', '베트남', '미국'], hint: '나라를 적으면 장소 검색이 그 나라 위주로 돼요' },
       { k: 'start_date', label: '출발일', type: 'date', half: true },
-      { k: 'end_date', label: '도착일', type: 'date', half: true },
-      { k: 'travelers', label: '함께한 사람', ph: '쉼표로 구분 (가족 탭에 등록한 이름)', list: memberNames() },
-      { k: 'cover_emoji', label: '대표 이모지', type: 'emoji', options: EMOJIS },
-      { k: 'cover_image_url', label: '커버 사진 URL', type: 'url', ph: '구글 드라이브 공유 링크도 가능' },
-      { k: 'summary', label: '한 줄 소개', type: 'textarea' },
+      { k: 'end_date', label: '돌아오는 날', type: 'date', half: true },
+      { k: 'travelers', label: '함께 가는 사람', ph: '예: 은혜, 병준, 단우 (쉼표로 구분)', list: memberNames() },
+      { k: 'cover_emoji', label: '대표 이모지', type: 'emoji', options: EMOJIS, hint: '앨범에 보일 아이콘이에요. 원하는 이모지는 "직접" 칸에 입력' },
+      { k: 'cover_image_url', label: '커버 사진 (선택)', type: 'url', ph: '구글 드라이브 사진 공유 링크', hint: '사진을 넣으면 이모지 대신 사진이 보여요' },
+      { k: 'summary', label: '한 줄 소개', type: 'textarea', rows: 2, ph: '예: 단우와 함께하는 첫 해외여행! 모츠나베랑 사파리 꼭 가기' },
     ],
     members: () => [
-      { k: 'name', label: '이름', req: true, half: true },
-      { k: 'role', label: '호칭/역할', ph: '예: 엄마, 할머니', half: true },
+      { k: 'name', label: '이름', req: true, half: true, ph: '예: 단우' },
+      { k: 'role', label: '호칭', ph: '예: 엄마, 아빠, 할머니', half: true },
       { k: 'emoji', label: '이모지', type: 'emoji', options: ['🌷', '🌿', '🐣', '🌻', '🍀', '🐻', '🐰', '🦊', '🐼', '🌙', '⭐', '🍓'] },
       { k: 'color', label: '색상', type: 'color', options: COLORS },
       { k: 'birth_date', label: '생일', type: 'date' },
-      { k: 'notes', label: '메모', type: 'textarea' },
+      { k: 'notes', label: '메모', type: 'textarea', rows: 2, ph: '예: 갑각류 알레르기, 멀미 잘함' },
     ],
     schedule: () => [
-      { k: 'title', label: '일정', req: true },
-      { k: 'day', label: '일차', type: 'number', half: true },
-      { k: 'date', label: '날짜', type: 'date', half: true, hint: '비워두면 일차로 자동 계산' },
-      { k: 'start_time', label: '시작', type: 'time', half: true },
-      { k: 'end_time', label: '종료', type: 'time', half: true },
+      { k: 'title', label: '무엇을 하나요?', req: true, ph: '예: 저녁 모츠나베, 아프리칸 사파리, 공항으로 출발' },
+      { k: 'day', label: '며칠째', type: 'number', half: true, ph: '예: 1', hint: '1일차면 1. 날짜는 자동으로 채워져요' },
+      { k: 'date', label: '날짜 (선택)', type: 'date', half: true },
+      { k: 'start_time', label: '시작 시간', type: 'time', half: true },
+      { k: 'end_time', label: '끝나는 시간 (선택)', type: 'time', half: true },
       { k: 'category', label: '분류', type: 'select', options: CAT.schedule, half: true },
-      { k: 'status', label: '상태', type: 'select', options: ['확정', '예비', '취소'], half: true },
-      { k: 'location_name', label: '장소', ph: '예: 하카타역, 오오이시 스미요시점' },
+      { k: 'status', label: '상태', type: 'select', options: ['확정', '예비', '취소'], half: true, hint: '고민 중인 플랜B는 "예비"' },
+      { k: 'location_name', label: '어디서?', ph: '예: 하카타역, 모츠나베 오오이시' },
       ...GEO_FIELDS,
-      { k: 'map_url', label: '구글맵 링크 (선택)', type: 'url', ph: '구글맵 앱 → 공유 → 링크 복사 → 붙여넣기', hint: '붙여넣으면 위치가 자동으로 정확하게 잡혀요' },
-      { k: 'notes', label: '메모', type: 'textarea' },
+      { k: 'map_url', label: '구글맵 링크 (선택)', type: 'url', ph: '구글맵 앱 → 공유 → 링크 복사 → 붙여넣기', hint: '검색이 잘 안 될 땐 이게 제일 정확해요' },
+      { k: 'notes', label: '메모', type: 'textarea', rows: 3, ph: '예: 예약번호 KC5C6I / 입장료 성인 2,600엔 / 유모차 맡기기' },
     ],
     accommodations: () => [
-      { k: 'name', label: '숙소 이름', req: true },
-      { k: 'day', label: '투숙 시작 일차', type: 'number', half: true },
-      { k: 'confirmation_code', label: '예약 번호', half: true },
+      { k: 'name', label: '숙소 이름', req: true, ph: '예: 호텔 닛코 후쿠오카' },
+      { k: 'day', label: '며칠째부터', type: 'number', half: true, ph: '예: 1' },
+      { k: 'confirmation_code', label: '예약 번호', half: true, ph: '예: 1234567890' },
       { k: 'check_in', label: '체크인', type: 'datetime', half: true },
       { k: 'check_out', label: '체크아웃', type: 'datetime', half: true },
-      { k: 'address', label: '주소' },
+      { k: 'address', label: '주소', ph: '예: 2-18-25 Hakata Ekimae, Fukuoka' },
       ...GEO_FIELDS,
       { k: 'map_url', label: '구글맵 링크 (선택)', type: 'url', ph: '구글맵 앱 → 공유 → 링크 복사 → 붙여넣기' },
-      { k: 'price', label: '금액', type: 'number', half: true },
+      { k: 'price', label: '금액', type: 'number', half: true, ph: '예: 45000' },
       { k: 'currency', label: '통화', type: 'select', options: CURRENCIES, half: true },
-      { k: 'paid_by', label: '결제자', list: people() },
-      { k: 'notes', label: '메모', type: 'textarea' },
+      { k: 'paid_by', label: '누가 결제했나요?', list: people(), ph: '예: 병준' },
+      { k: 'notes', label: '메모', type: 'textarea', rows: 2, ph: '예: 아기 침대 요청함 / 조식 포함 / 주차 1박 1,500엔' },
     ],
     budget: () => [
-      { k: 'item', label: '내역', req: true },
-      { k: 'amount', label: '금액', type: 'number', req: true, half: true },
-      { k: 'currency', label: '통화', type: 'select', options: CURRENCIES, half: true },
+      { k: 'item', label: '무엇에 썼나요?', req: true, ph: '예: 이치란 라멘 3인, 렌트카, 사파리 입장권' },
+      { k: 'amount', label: '금액', type: 'number', req: true, half: true, ph: '예: 3200' },
+      { k: 'currency', label: '통화', type: 'select', options: CURRENCIES, half: true, hint: '일본이면 JPY' },
       { k: 'date', label: '날짜', type: 'date', half: true },
       { k: 'category', label: '분류', type: 'select', options: CAT.budget, half: true },
-      { k: 'paid_by', label: '결제자', list: people(), half: true },
-      { k: 'split_with', label: '정산 대상', list: ['전체', '부모님', '본인', ...memberNames()], half: true },
-      { k: 'is_settled', label: '정산 완료', type: 'checkbox' },
-      { k: 'notes', label: '비고', type: 'textarea' },
+      { k: 'paid_by', label: '누가 냈나요?', list: people(), half: true, ph: '예: 은혜' },
+      { k: 'split_with', label: '누구 몫?', list: ['전체', '부모님', '본인', ...memberNames()], half: true, ph: '예: 전체' },
+      { k: 'is_settled', label: '정산 끝났어요', type: 'checkbox' },
+      { k: 'notes', label: '메모', type: 'textarea', rows: 2, ph: '예: 카드 결제 / 현금 / 예상 금액' },
     ],
     checklist: () => [
-      { k: 'item', label: '준비물', req: true },
+      { k: 'item', label: '챙길 것', req: true, ph: '예: 여권, 기저귀, 110v 변환 플러그' },
       { k: 'category', label: '분류', type: 'select', options: CAT.checklist, half: true },
-      { k: 'assignee', label: '담당/대상', list: people(), half: true },
-      { k: 'quantity', label: '수량', type: 'number', half: true },
-      { k: 'is_packed', label: '챙겼어요', type: 'checkbox', half: true },
-      { k: 'notes', label: '메모' },
+      { k: 'assignee', label: '누구 거?', list: people(), half: true, ph: '예: 단우 / 공용' },
+      { k: 'quantity', label: '몇 개', type: 'number', half: true, ph: '예: 10' },
+      { k: 'is_packed', label: '가방에 넣었어요', type: 'checkbox', half: true },
+      { k: 'notes', label: '메모', ph: '예: 기내용 가방에 넣기' },
     ],
     memories: () => [
-      { k: 'title', label: '제목', req: true },
+      { k: 'title', label: '제목', req: true, ph: '예: 단우가 처음 기린을 본 날' },
       { k: 'date', label: '날짜', type: 'date', half: true },
-      { k: 'author', label: '작성자', list: memberNames(), half: true },
-      { k: 'mood', label: '기분', type: 'emoji', options: MOODS },
-      { k: 'photo_url', label: '사진 URL', type: 'url', hint: '구글 드라이브 사진은 "링크가 있는 모든 사용자" 공유 후 링크 붙여넣기' },
-      { k: 'content', label: '이야기', type: 'textarea', rows: 5 },
+      { k: 'author', label: '쓴 사람', list: memberNames(), half: true, ph: '예: 은혜' },
+      { k: 'mood', label: '오늘 기분', type: 'emoji', options: MOODS },
+      { k: 'content', label: '이야기', type: 'textarea', rows: 5, ph: '예: 사파리 버스 창문으로 기린이 얼굴을 쑥 내밀었는데 단우가 깔깔 웃었다. 다음엔 정글버스 꼭 다시 타기!' },
+      { k: 'photo_url', label: '사진 링크 (선택)', type: 'url', hint: '사진은 위 "사진첩"에서 바로 올리는 게 더 편해요' },
     ],
+  };
+  // 입력 화면 맨 위에 보이는 안내 (아내분/가족용)
+  const FORM_TIPS = {
+    trips: '여행 이름과 날짜만 넣어도 충분해요. 나머지는 나중에 채워도 돼요.',
+    members: '가족을 등록해 두면 결제자·담당자·작성자를 고를 때 이름이 바로 떠요.',
+    schedule: '"무엇을"과 "어디서"만 적으면 돼요. 장소 이름을 쓰면 지도 위치가 자동으로 찾아지고, 날짜별 동선에 그려져요.',
+    accommodations: '숙소 이름과 예약 번호, 체크인/아웃만 넣어도 돼요. 예약 번호는 숙소 카드에서 눌러서 복사할 수 있어요.',
+    budget: '돈을 쓸 때마다 "무엇에 / 얼마 / 누가 냈는지"만 적어두면 나중에 정산이 쉬워요.',
+    checklist: '챙길 것 하나당 한 줄씩. 가방에 넣으면 목록에서 동그라미를 톡 눌러 체크하면 돼요.',
+    memories: '그날 있었던 일을 짧게 남겨요. 사진은 위의 "사진첩"에서 일차별로 올릴 수 있어요.',
   };
   const SHEET_LABEL = { trips: '여행', members: '가족', schedule: '일정', accommodations: '숙소', budget: '지출', checklist: '준비물', memories: '추억' };
 
@@ -315,17 +325,16 @@
       list.hidden = true;
     };
     const renderList = () => {
-      list.innerHTML = results.map((r, i) => `<li><button type="button" data-i="${i}"><strong>${esc(r.name)}</strong><small>${esc(r.address)}</small></button></li>`).join('')
+      list.innerHTML = results.map((r, i) => `<li><button type="button" data-i="${i}"><strong>${esc(r.name)}</strong><small>${esc(r.address)}${r.src ? ` · ${esc(r.src)}` : ''}</small></button></li>`).join('')
         || '<li class="empty-li">검색 결과가 없어요. 다른 이름이나 주소로 찾아보거나, 지도를 직접 눌러주세요.</li>';
       list.hidden = false;
     };
     const search = async (auto) => {
       const q = qEl.value.trim();
       if (!q) { qEl.focus(); return; }
-      if (!API.isLive()) { paint('구글시트에 연결된 뒤에 검색할 수 있어요'); return; }
       goBtn.disabled = true; goBtn.textContent = '찾는 중…';
       try {
-        results = await API.searchPlaces(q, trip.country);
+        results = await window.FT_PLACES.search(q, { country: trip.country, bias: trip.id ? tripCoord(trip) : null });
         renderList();
         if (auto && results.length) pick(results[0]);
       } catch (e) { paint('검색하지 못했어요: ' + e.message); }
@@ -372,6 +381,7 @@
     const html = `
       <form class="form" novalidate>
         <header class="modal-head"><h3>${esc(SHEET_LABEL[sheet])} ${isNew ? '추가하기' : '수정하기'}</h3><button type="button" class="icon-btn" data-close aria-label="닫기">✕</button></header>
+        ${FORM_TIPS[sheet] ? `<p class="form-tip">💡 ${esc(FORM_TIPS[sheet])}</p>` : ''}
         <div class="form-grid">${fields.map((f) => fieldHtml(f, row[f.k])).join('')}</div>
         <footer class="modal-foot">
           ${isNew ? '<span></span>' : `<button type="button" class="btn ghost danger" data-del>삭제</button>`}
@@ -495,6 +505,7 @@
       app.innerHTML = t ? viewTrip(t, tab || defTab) : `<div class="empty big"><div class="empty-emoji">🗺️</div><h2>여행을 찾을 수 없어요</h2><a class="btn primary" href="#/">처음으로</a></div>`;
       if (t && (tab || defTab) === 'map') mountTripMap();
     } else if (route === 'family') app.innerHTML = viewFamily();
+    else if (route === 'help') app.innerHTML = viewHelp();
     else { app.innerHTML = viewHome(); mountWorldMap(); }
     if (!sameRoute && !(route === 'trip' && tab)) window.scrollTo({ top: 0 });
   }
@@ -974,6 +985,44 @@
           </div>
         </article>`;
       }).join('')}</div>` : emptyBox('📸', tripPhase(t) === 'upcoming' ? '여행이 시작되면 오늘의 이야기를 남겨주세요.' : '그날의 사진과 이야기를 남겨보세요.')}`;
+  }
+
+  function viewHelp() {
+    const card = (icon, title, body, ex) => `
+      <article class="help-card">
+        <h3><span>${icon}</span>${title}</h3>
+        <p>${body}</p>
+        ${ex ? `<div class="help-ex"><b>예시</b>${ex}</div>` : ''}
+      </article>`;
+    return `
+      <section class="help">
+        <p class="eyebrow">How to use</p>
+        <h1>이렇게 쓰면 돼요</h1>
+        <p class="muted help-lead">어렵지 않아요! 버튼을 누르면 칸마다 회색 예시가 적혀 있으니 그대로 따라 쓰면 됩니다.<br>입력한 내용은 바로 구글시트에 저장되고, 가족 모두에게 똑같이 보여요.</p>
+        <div class="help-grid">
+          ${card('✈️', '새 여행 만들기', '첫 화면의 <b>＋ 새 여행</b>을 누르고 여행 이름과 날짜만 넣으세요. 나머지는 천천히 채워도 돼요.',
+            '여행 이름: <i>후쿠오카 가족여행</i><br>나라: <i>일본</i> · 날짜: <i>1월 12일 ~ 1월 15일</i><br>함께 가는 사람: <i>은혜, 병준, 단우</i>')}
+          ${card('🗓️', '일정 넣기', '여행을 열고 <b>일정</b> 탭 → <b>＋ 일정 추가</b> (또는 날짜 옆 ＋). "무엇을"과 "어디서"만 써도 돼요. 고민 중인 플랜B는 상태를 <b>예비</b>로.',
+            '무엇을: <i>저녁 모츠나베</i><br>며칠째: <i>1</i> · 시간: <i>18:00</i><br>어디서: <i>모츠나베 오오이시</i> → 검색 결과에서 골라주기')}
+          ${card('🗺️', '지도로 동선 보기', '<b>지도</b> 탭에서 날짜를 누르면 그날 갈 곳이 번호 순서대로 이어져 보여요. 장소 옆 <b>길찾기</b>를 누르면 구글맵 내비가 열려요. <b>📍 내 위치</b>로 지금 어디 있는지도 볼 수 있어요.',
+            '위치가 안 잡힐 땐 구글맵 앱에서 장소를 찾아 <b>공유 → 링크 복사</b> 후 "구글맵 링크" 칸에 붙여넣기')}
+          ${card('🏨', '숙소', '숙소 이름, 예약 번호, 체크인·체크아웃을 넣어두세요. 예약 번호는 카드에서 눌러서 바로 복사돼요.',
+            '숙소 이름: <i>호텔 닛코 후쿠오카</i><br>예약 번호: <i>1234567890</i><br>메모: <i>아기 침대 요청함</i>')}
+          ${card('💰', '경비 · 정산', '돈을 쓸 때마다 한 줄씩. "누가 냈는지"를 적어두면 결제자별 합계가 자동으로 계산돼요. 정산이 끝나면 <b>대기 → 완료</b>를 눌러요.',
+            '무엇에: <i>이치란 라멘 3인</i> · 금액: <i>3200</i> · 통화: <i>JPY</i><br>누가 냈나요: <i>은혜</i> · 누구 몫: <i>전체</i>')}
+          ${card('🎒', '준비물', '챙길 것을 한 줄씩 적고, 가방에 넣으면 동그라미를 톡 눌러 체크! 위의 이름 버튼으로 사람별로 볼 수 있어요.',
+            '챙길 것: <i>기저귀</i> · 누구 거: <i>단우</i> · 몇 개: <i>10</i>')}
+          ${card('📸', '사진 · 추억', '<b>사진·추억</b> 탭에서 일차별 <b>📷 사진 올리기</b>를 누르면 여러 장을 한 번에 올릴 수 있어요. 구글 드라이브 "가족여행" 폴더에 날짜별로 정리돼요.',
+            '추억 노트 제목: <i>단우가 처음 기린을 본 날</i><br>이야기: <i>사파리 버스 창문으로 기린이…</i>')}
+          ${card('👨‍👩‍👦', '가족', '<b>가족</b> 메뉴에서 이름과 이모지를 등록해 두면, 결제자·담당자를 고를 때 이름이 바로 떠요.', '')}
+        </div>
+        <div class="help-faq card">
+          <h3>자주 묻는 것</h3>
+          <p><b>Q. 잘못 넣었어요!</b> → 그 항목을 누르면 수정 화면이 열려요. 아래 <b>삭제</b> 버튼으로 지울 수도 있어요.</p>
+          <p><b>Q. 휴대폰에서 앱처럼 쓰고 싶어요.</b> → 브라우저 메뉴에서 <b>홈 화면에 추가</b>를 누르세요.</p>
+          <p><b>Q. 내용이 안 바뀌어 보여요.</b> → 화면을 아래로 당겨 새로고침하거나, 탭을 닫았다가 다시 열어주세요.</p>
+        </div>
+      </section>`;
   }
 
   function viewLogin() {

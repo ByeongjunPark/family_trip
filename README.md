@@ -42,6 +42,18 @@ Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. �
 - 초대 링크도 쓸 수 있습니다: `…/family_trip/?key=비밀번호`. 한 번 열면 그 기기에 저장되고, 주소창에서는 지워집니다.
 - 참고: URL은 브라우저가 써야 하므로 배포된 `config.js`에서 보입니다. 실제 보호 수단은 가족 비밀번호입니다.
 
+## 장소 검색 (Google Maps, 권장)
+
+`GOOGLE_MAPS_KEY` 변수를 등록하면 구글맵과 똑같은 장소 검색을 씁니다(한국어·일본어 가게 이름 OK). 없으면 무료 대체 검색(구글 지오코더 + OpenStreetMap)을 쓰는데, 작은 식당은 잘 못 찾습니다.
+
+1. https://console.cloud.google.com 에서 프로젝트를 만들고 **결제 계정**을 연결합니다. 가족이 쓰는 정도면 매월 무료 사용량 안에 들어갑니다.
+2. **API 및 서비스 → 라이브러리**에서 **Maps JavaScript API**와 **Places API (New)**를 사용 설정합니다.
+3. **사용자 인증 정보 → 사용자 인증 정보 만들기 → API 키**를 누릅니다.
+4. 만든 키를 열고 아래처럼 제한을 겁니다(**필수**).
+   - 애플리케이션 제한: **웹사이트** → `https://byeongjunpark.github.io/*`
+   - API 제한: Maps JavaScript API, Places API (New)
+5. GitHub **Settings → Secrets and variables → Actions → Variables**에서 `GOOGLE_MAPS_KEY`를 추가하고, Actions에서 Run workflow를 누릅니다.
+
 ## 사진 (구글 드라이브)
 - 여행의 **📸 사진·추억** 탭에서 일차별 **📷 사진 올리기**를 누릅니다. 여러 장을 한 번에 고를 수 있습니다.
 - 사진은 드라이브 [가족여행](https://drive.google.com/drive/folders/1nV5H2jF-MnVIluRl_PjvlPzjxL5w--XI) 폴더의 `YYYY-MM 여행명/N일차 (날짜)/` 폴더에 저장되고, `photos` 탭에 기록됩니다.
