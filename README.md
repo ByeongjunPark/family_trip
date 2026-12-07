@@ -1,0 +1,87 @@
+# 🧳 우리 가족 여행 기록
+
+우리 가족의 모든 여행을 한 권의 앨범처럼 모아두는 웹페이지입니다.
+Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. 빌드 과정이 없는 정적 사이트(HTML/CSS/JS)입니다.
+
+- **여행 앨범**: 연도별 폴라로이드 타임라인, 다가오는 여행 D-day, 다녀온 곳 지도
+- **여행별 탭**: 일정 · 🗺️ 지도(날짜별 동선 + 실시간 내 위치 + 길찾기) · 숙소 · 경비/정산 · 준비물 · 추억
+- **가족**: 구성원 등록 (결제자·담당자·작성자 선택에 쓰임)
+
+---
+
+## 1. 백엔드 설정 (최초 1회, 5분)
+
+1. 구글시트 [가족 여행 통합 백엔드 데이터](https://docs.google.com/spreadsheets/d/1n9WLSVfhzwt358LfOpwxzAdKYgGlSGibBOPFJeuQ3XI/edit)를 엽니다.
+2. **확장 프로그램 → Apps Script**를 엽니다.
+3. `Code.gs` 내용을 모두 지우고 이 저장소의 [`apps-script/Code.gs`](apps-script/Code.gs)를 붙여넣은 뒤 저장합니다.
+4. 상단 함수 선택에서 **`setup`** 을 고르고 **실행**합니다. 처음 실행할 때는 권한 승인 창이 뜹니다.
+   - 탭(`trips`, `members`, `memories`)과 컬럼(`trip_id`, `lat`, `lng`, `currency`)을 자동으로 추가합니다.
+   - 시트가 비어 있으면 **후쿠오카 여행 데이터**(기존 '후쿠오카 여행' 시트 내용)를 넣습니다.
+   - 위치가 없는 일정·숙소는 좌표를 자동으로 검색해서 채웁니다.
+5. (권장) **프로젝트 설정 ⚙️ → 스크립트 속성**에서 `ACCESS_TOKEN` = *가족 암호*를 추가합니다.
+   암호를 설정하면 암호를 아는 기기만 데이터를 보거나 고칠 수 있습니다. 예약번호 같은 정보를 보호하려면 꼭 설정하세요.
+6. **배포 → 새 배포 → 유형: 웹 앱**을 고르고 아래처럼 설정한 뒤 배포합니다.
+   - 실행 계정: **나**
+   - 액세스 권한: **모든 사용자**
+7. 발급된 `https://script.google.com/macros/s/…/exec` URL을 복사합니다.
+
+> 코드를 수정한 뒤에는 **배포 → 배포 관리 → ✏️ → 버전: 새 버전**으로 다시 배포해야 반영됩니다. URL은 그대로 유지됩니다.
+
+## 2. 웹페이지 연결
+
+- 각 기기에서 사이트 오른쪽 위 **⚙️**를 누르고 웹 앱 URL과 가족 암호를 입력합니다.
+- 또는 [`js/config.js`](js/config.js)의 `API_URL`에 URL을 넣어 커밋하면 모든 기기에 적용됩니다. URL은 공개돼도 괜찮지만, **가족 암호는 절대 커밋하지 마세요.**
+- URL이 없으면 **데모 모드**로 동작합니다. 데이터는 그 브라우저에만 저장됩니다.
+
+## 3. 사용 팁 (가족용)
+
+- **위치 넣기**: 일정에 장소 이름만 적어도 위치를 자동으로 찾습니다.
+  더 정확하게 하려면 구글맵 앱에서 **공유 → 링크 복사**를 한 뒤 "구글맵 링크" 칸에 붙여넣으세요. 여행지에서는 **📍 지금 있는 곳으로** 버튼을 써도 됩니다.
+- **지도 탭**: 날짜 칩을 누르면 그날의 동선이 번호 순서대로 그려집니다. 장소마다 있는 **길찾기** 버튼을 누르면 구글맵 내비가 열립니다.
+- **📍 내 위치**: 지도 오른쪽 위 버튼을 누르면 실시간 위치가 파란 점으로 표시됩니다. HTTPS 주소에서만 동작하고, 처음에 위치 권한을 허용해야 합니다.
+- **여행 중**에 여행을 열면 오늘 날짜의 지도부터 보여줍니다.
+- 휴대폰 브라우저에서 **홈 화면에 추가**를 하면 앱처럼 쓸 수 있습니다.
+
+## 4. 데이터 구조 (schema v2)
+
+모든 탭의 1행은 snake_case 헤더입니다. 여행에 속한 탭은 모두 `trip_id`로 `trips.id`와 연결됩니다.
+
+| 탭 | 컬럼 |
+|---|---|
+| `trips` 🆕 | id, title, destination, country, start_date, end_date, travelers, cover_emoji, cover_image_url, summary, created_at |
+| `members` 🆕 | id, name, role, emoji, color, birth_date, notes |
+| `schedule` | id, **trip_id**, day, date, start_time, end_time, title, category, location_name, map_url, notes, status, **lat, lng** |
+| `accommodations` | id, **trip_id**, day, name, check_in, check_out, address, map_url, confirmation_code, price, **currency**, paid_by, notes, **lat, lng** |
+| `budget` | id, **trip_id**, date, category, item, amount, currency, paid_by, split_with, is_settled, notes |
+| `checklist` | id, **trip_id**, item, category, assignee, quantity, is_packed, notes |
+| `memories` 🆕 | id, trip_id, date, title, content, photo_url, author, mood, created_at |
+
+- 날짜 `YYYY-MM-DD`, 시각 `HH:MM`, 일시 `YYYY-MM-DD HH:MM`, 불리언 `TRUE`/`FALSE`
+- 일정 분류: 이동 · 식사 · 관광 · 휴식 · 쇼핑 · 기타 / 상태: 확정 · 예비 · 취소
+- 사진(`cover_image_url`, `photo_url`)은 구글 드라이브 공유 링크도 됩니다. 단, "링크가 있는 모든 사용자"로 공유해야 보입니다.
+- 시드 데이터의 좌표는 대략적인 위치입니다. 정확한 위치는 구글맵 링크로 수정하세요.
+
+### API (Apps Script 웹 앱)
+- `GET ?action=all&token=…` → 모든 탭 데이터
+- `POST` (Content-Type `text/plain`, JSON 본문)
+  - `{action:'create', sheet, row, token}`
+  - `{action:'update', sheet, row:{id, …바뀐 값}, token}`
+  - `{action:'delete', sheet, id, token}`
+  - `{action:'deleteTrip', id, token}` (여행과 그 여행의 모든 데이터 삭제)
+
+## 5. 배포
+
+정적 사이트라서 GitHub Pages(Settings → Pages → Branch: `main` / root)나 Cloudflare Pages에 그대로 올리면 됩니다.
+
+## 파일 구성
+
+```
+index.html          화면 뼈대
+css/style.css       따뜻한 저널 테마
+js/config.js        API URL 등 기본 설정
+js/api.js           데이터 계층 (Apps Script / 데모 localStorage)
+js/map.js           Leaflet 지도, 동선, 실시간 위치
+js/app.js           화면/라우팅/폼
+js/demo-data.js     데모 모드 초기 데이터 (후쿠오카)
+apps-script/        Google Apps Script 백엔드 (Code.gs, appsscript.json)
+```
