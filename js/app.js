@@ -827,6 +827,18 @@
   });
   window.addEventListener('hashchange', render);
 
+  // 가족 초대 링크(?key=가족암호)로 한 번 열면 이 기기에 암호를 저장하고 주소창에서 지운다
+  (function acceptInviteKey() {
+    const params = new URLSearchParams(location.search);
+    const key = params.get('key');
+    if (!key) return;
+    localStorage.setItem('ft_token', key);
+    params.delete('key');
+    const qs = params.toString();
+    history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+    setTimeout(() => toast('가족 암호를 저장했어요. 이제 바로 쓰시면 돼요 🧡'), 300);
+  })();
+
   document.title = CFG.SITE_TITLE;
   window.FT_MAP.onNotify((m) => toast(m, 'error'));
   reload();
