@@ -3,10 +3,11 @@
  *
  * 사용법 (README.md 참고)
  *  1. 이 파일 내용을 스프레드시트의 [확장 프로그램 > Apps Script] 에 붙여넣기
- *  2. 함수 목록에서 `setup` 실행 (시트/헤더 생성 + 기존 데이터 마이그레이션 + 비어있으면 후쿠오카 여행 시드)
- *  3. (권장) [프로젝트 설정 > 스크립트 속성] 에 ACCESS_TOKEN = 가족 암호 추가
+ *  2. 함수 목록에서 `setup` 실행 (탭/헤더 생성, 기존 데이터 마이그레이션, settings 탭 생성)
+ *  3. settings 탭: password = 가족 비밀번호, import_from = (선택) 데이터를 가져올 시트 주소 → setup 다시 실행
  *  4. [배포 > 새 배포 > 웹 앱] : 실행 계정 = 나, 액세스 권한 = 모든 사용자
- *  5. 발급된 /exec URL 을 웹페이지 설정(⚙️) 또는 js/config.js 의 API_URL 에 입력
+ *  5. 발급된 /exec URL 을 GitHub 저장소 변수 API_URL 에 등록
+ *  ※ 여행 데이터는 코드에 두지 않는다. 모든 데이터는 이 스프레드시트에만 있다.
  */
 
 const SHEET_ID = '1n9WLSVfhzwt358LfOpwxzAdKYgGlSGibBOPFJeuQ3XI';
@@ -39,7 +40,7 @@ const NUM_COLS = ['day', 'price', 'amount', 'quantity', 'lat', 'lng'];
 const GEO_SHEETS = ['schedule', 'accommodations'];
 const COUNTRY_REGION = { '한국': 'kr', '대한민국': 'kr', '일본': 'jp', '미국': 'us', '중국': 'cn', '대만': 'tw', '태국': 'th', '베트남': 'vn', '필리핀': 'ph', '싱가포르': 'sg', '프랑스': 'fr', '영국': 'uk', '이탈리아': 'it', '스페인': 'es', '독일': 'de', '호주': 'au' };
 
-const DEFAULT_TRIP_ID = 'trip-2027-fukuoka';
+const LEGACY_TRIP_ID = 'trip-legacy';
 
 /* ───────────────────────── HTTP ───────────────────────── */
 
@@ -119,6 +120,9 @@ function ensureSettings_(ss) {
   if (keys.indexOf('password') === -1) {
     sh.appendRow(['password', '', '가족 비밀번호. 비워두면 누구나 접근 가능. 바꾸면 1분 안에 반영되고 모든 기기에서 다시 로그인해야 함']);
   }
+  if (keys.indexOf('import_from') === -1) {
+    sh.appendRow(['import_from', '', '(선택) 데이터를 가져올 구글시트 주소. 탭/헤더가 같으면 setup 실행 시 복사됨 (같은 id 는 건너뜀)']);
+  }
   sh.getRange('B:B').setNumberFormat('@');
   sh.setFrozenRows(1);
 }
@@ -137,7 +141,7 @@ function setup() {
   ensureSettings_(ss);
   DriveApp.getFolderById(PHOTO_ROOT_FOLDER_ID); // 드라이브 권한 승인 + 폴더 접근 확인
 
-  // v1 → v2 : trip_id 가 비어있는 기존 행을 기본 여행(후쿠오카)으로 연결
+  // v1 → v2 : trip_id 가 비어있는 기존 행을 '이전 여행'으로 묶는다 (웹에서 이름/날짜를 고치면 됨)
   let orphan = 0;
   ['schedule', 'accommodations', 'budget', 'checklist'].forEach(function (name) {
     const sh = ss.getSheetByName(name);
@@ -150,17 +154,17 @@ function setup() {
     const trips = sh.getRange(2, tripCol, last - 1, 1).getValues();
     let changed = false;
     for (let i = 0; i < ids.length; i++) {
-      if (ids[i][0] !== '' && trips[i][0] === '') { trips[i][0] = DEFAULT_TRIP_ID; changed = true; orphan++; }
+      if (ids[i][0] !== '' && trips[i][0] === '') { trips[i][0] = LEGACY_TRIP_ID; changed = true; orphan++; }
     }
     if (changed) sh.getRange(2, tripCol, last - 1, 1).setValues(trips);
   });
-  if (orphan > 0 && !findRowIndex_(ss.getSheetByName('trips'), DEFAULT_TRIP_ID)) {
-    createRow_('trips', SEED.trips[0]);
+  if (orphan > 0 && !findRowIndex_(ss.getSheetByName('trips'), LEGACY_TRIP_ID)) {
+    createRow_('trips', { id: LEGACY_TRIP_ID, title: '이전 여행 (이름을 바꿔주세요)', cover_emoji: '✈️' });
   }
 
-  // 완전히 비어있으면 후쿠오카 여행 데이터로 채움
-  const isEmpty = Object.keys(SCHEMA).every(function (name) { return ss.getSheetByName(name).getLastRow() < 2; });
-  if (isEmpty) seedFukuoka();
+  // settings 탭의 import_from 에 시트 주소가 있으면 그 시트의 데이터를 가져온다
+  const importFrom = settingValue_('import_from');
+  if (importFrom) importData();
 
   backfillCoords();
   Logger.log('setup 완료 (schema v' + SCHEMA_VERSION + ', 연결된 기존 행 ' + orphan + '개)');
@@ -191,19 +195,55 @@ function ensureSheet_(ss, name) {
   return sh;
 }
 
-/** 후쿠오카 여행 기본 데이터 입력 (trips 탭에 같은 id 가 없을 때만) */
-function seedFukuoka() {
+/**
+ * 다른 구글시트에서 데이터 가져오기 (범용).
+ * 원본 시트의 탭 이름/헤더가 이 백엔드와 같으면 그대로 복사한다. 같은 id 가 이미 있으면 건너뛴다.
+ * 사용: settings 탭 import_from 에 원본 시트 주소(또는 ID)를 적고 이 함수(또는 setup)를 실행.
+ */
+function importData(source) {
+  source = source || settingValue_('import_from');
+  if (!source) throw new Error('settings 탭의 import_from 에 가져올 시트 주소를 적어주세요');
+  const m = String(source).match(/\/d\/([\w-]+)/);
+  const src = SpreadsheetApp.openById(m ? m[1] : String(source).trim());
+  const tz = src.getSpreadsheetTimeZone();
   const ss = ss_();
-  if (findRowIndex_(ss.getSheetByName('trips'), DEFAULT_TRIP_ID)) { Logger.log('이미 시드됨'); return; }
-  Object.keys(SEED).forEach(function (name) {
+  const report = [];
+  Object.keys(SCHEMA).forEach(function (name) {
+    const srcSh = src.getSheetByName(name);
+    if (!srcSh || srcSh.getLastRow() < 2) return;
+    const values = srcSh.getDataRange().getValues();
+    const srcHeaders = values.shift().map(function (h) { return String(h).trim(); });
+    const idIdx = srcHeaders.indexOf('id');
+    if (idIdx === -1) return;
     const sh = ss.getSheetByName(name);
     const headers = headers_(sh);
-    const rows = SEED[name].map(function (r) { return toSheetRow_(headers, r); });
+    const existing = {};
+    readSheet_(name).forEach(function (r) { existing[r.id] = true; });
+    const rows = values
+      .filter(function (r) { return r[idIdx] !== '' && !existing[String(r[idIdx])]; })
+      .map(function (r) {
+        const o = {};
+        srcHeaders.forEach(function (h, i) { if (h) o[h] = fromCell_(h, r[i], tz); });
+        return toSheetRow_(headers, o);
+      });
     if (!rows.length) return;
     const range = sh.getRange(sh.getLastRow() + 1, 1, rows.length, headers.length);
     range.setNumberFormats(rows.map(function () { return formats_(headers); }));
     range.setValues(rows);
+    report.push(name + ' ' + rows.length + '행');
   });
+  Logger.log('가져오기 완료: ' + (report.join(', ') || '새로 추가된 행 없음'));
+  return report;
+}
+
+function settingValue_(key) {
+  const sh = ss_().getSheetByName(SETTINGS_SHEET);
+  if (!sh || sh.getLastRow() < 2) return '';
+  let v = '';
+  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+    if (String(r[0]).trim() === key) v = String(r[1]).trim();
+  });
+  return v;
 }
 
 /* ───────────────────────── Data access ───────────────────────── */
@@ -475,80 +515,3 @@ function deleteTrip_(tripId) {
   removed += deleteRows_('trips', [tripId]);
   return removed;
 }
-
-/* ───────────────────────── Seed: 후쿠오카 (기존 '후쿠오카 여행' 시트에서 옮김) ───────────────────────── */
-
-const SEED = (function () {
-  const T = DEFAULT_TRIP_ID;
-  const checklist = [];
-  const add = function (assignee, category, items) {
-    items.forEach(function (item) {
-      checklist.push({ id: 'chk-' + ('00' + (checklist.length + 1)).slice(-3), trip_id: T, item: item, category: category, assignee: assignee, quantity: 1, is_packed: false, notes: '' });
-    });
-  };
-  add('은혜', '개인', ['화장품', '세정제', '고데기', '머리 고무줄', '화장솜', '세면도구']);
-  add('은혜', '의류', ['여벌 옷', '여벌 양말, 타이즈']);
-  add('은혜', '전자기기', ['보조 배터리']);
-  add('병준', '개인', ['화장품', '세면도구']);
-  add('병준', '의류', ['여벌 옷', '여벌 양말']);
-  add('병준', '전자기기', ['보조 배터리', '노트북']);
-  add('단우', '의류', ['여벌 옷', '여벌 양말', '담요', '손수건']);
-  add('단우', '개인', ['기저귀', '천기저귀', '기저귀 매트', '엉덩이 클랜저', '물티슈', '티슈', '로션', '바디워시', '칫솔치약', '손 소독제', '체온계', '젖병세제', '물병', '물', '배스킨 숟가락', '일회용 포크', '과자', '요거트', '배도라지즙', '소습', '책', '장난감', '비닐봉투']);
-  add('단우', '공통', ['유모차', '유모차 휠 커버', '힙시트']);
-  add('공용', '서류/현금', ['여권']);
-  add('공용', '공통', ['상비약(두통, 열, 감기)', '멀미약', '핫팩', '접이식 우산']);
-  add('공용', '전자기기', ['휴대폰 충전기', '110v 변환 플러그', '멀티탭']);
-
-  const HOTEL = '3-chōme-5-2 Minoshima, Hakata Ward, Fukuoka 812-0017';
-  return {
-    trips: [{ id: T, title: '후쿠오카 가족여행', destination: '후쿠오카', country: '일본', start_date: '2027-01-12', end_date: '2027-01-15', travelers: '은혜, 병준, 단우', cover_emoji: '🍜', cover_image_url: '', summary: '단우와 함께하는 첫 해외여행. 모츠나베, 장어덮밥, 그리고 아프리칸 사파리!', created_at: '2026-12-07 13:00' }],
-    members: [
-      { id: 'mem-01', name: '은혜', role: '', emoji: '🌷', color: '#E07A5F', birth_date: '', notes: '' },
-      { id: 'mem-02', name: '병준', role: '', emoji: '🌿', color: '#6F9E7E', birth_date: '', notes: '' },
-      { id: 'mem-03', name: '단우', role: '', emoji: '🐣', color: '#E3A73F', birth_date: '', notes: '' },
-    ],
-    schedule: [
-      { id: 'sch-01', trip_id: T, day: 1, date: '2027-01-12', start_time: '07:00', end_time: '', title: '집에서 출발', category: '이동', location_name: '', map_url: '', notes: '유모차 도어투도어 신청', status: '확정' },
-      { id: 'sch-02', trip_id: T, day: 1, date: '2027-01-12', start_time: '08:30', end_time: '09:20', title: '공항 도착 후 아침', category: '식사', location_name: '김해국제공항', map_url: '', notes: '단우 먹을 빵, 과일 챙기기', status: '확정' },
-      { id: 'sch-03', trip_id: T, day: 1, date: '2027-01-12', start_time: '10:00', end_time: '10:55', title: '비행기 출발 (BX505)', category: '이동', location_name: '김해국제공항 → 후쿠오카공항', map_url: '', notes: '항공편 BX505 · 예약번호 KC5C6I', status: '확정' },
-      { id: 'sch-04', trip_id: T, day: 1, date: '2027-01-12', start_time: '10:55', end_time: '', title: '후쿠오카 도착', category: '이동', location_name: '후쿠오카공항', map_url: '', notes: '', status: '확정' },
-      { id: 'sch-05', trip_id: T, day: 1, date: '2027-01-12', start_time: '12:00', end_time: '', title: '[1안] 숙소 체크인 후 근처 맛집에서 점심', category: '식사', location_name: '숙소 근처', map_url: '', notes: HOTEL, status: '예비' },
-      { id: 'sch-06', trip_id: T, day: 1, date: '2027-01-12', start_time: '12:00', end_time: '', title: '[2안] 하카타역에서 점심 먹고 체크인', category: '식사', location_name: '규토우나기 토미치', map_url: '', notes: '1. 장어덮밥집 규토우나기 토미치\n2. 한국관 (와규)\n하카타역에서 식사 후 숙소 체크인', status: '예비' },
-      { id: 'sch-11', trip_id: T, day: 1, date: '2027-01-12', start_time: '16:00', end_time: '', title: '근처 마트에서 간식 사두기', category: '쇼핑', location_name: 'MrMax 미노시마점', map_url: '', notes: '미스터맥스 미노시마점', status: '확정' },
-      { id: 'sch-07', trip_id: T, day: 1, date: '2027-01-12', start_time: '18:00', end_time: '', title: '저녁: 모츠나베', category: '식사', location_name: '오오이시 스미요시점', map_url: '', notes: '', status: '확정' },
-      { id: 'sch-12', trip_id: T, day: 1, date: '2027-01-12', start_time: '21:00', end_time: '', title: '야식: 몬자야끼', category: '식사', location_name: 'Shitamachiya', map_url: 'https://maps.app.goo.gl/hy1CkTt8VXgnF9ms6', notes: '', status: '예비' },
-      { id: 'sch-13', trip_id: T, day: 2, date: '2027-01-13', start_time: '', end_time: '', title: '사파리 당일 먹을거 미리 사두기', category: '쇼핑', location_name: '', map_url: '', notes: '내일 사파리 가는 차 안에서 먹을 아침/간식', status: '확정' },
-      { id: 'sch-08', trip_id: T, day: 3, date: '2027-01-14', start_time: '08:00', end_time: '', title: '하카타역 렌트카 픽업', category: '이동', location_name: '하카타역', map_url: '', notes: '렌트카 업체에서 차 빌려오기\n가는 동안 차 안에서 아침 먹기', status: '확정' },
-      { id: 'sch-09', trip_id: T, day: 3, date: '2027-01-14', start_time: '10:00', end_time: '', title: '아프리칸 사파리', category: '관광', location_name: '규슈 아프리칸 사파리', map_url: '', notes: '입장료: 성인 2,600엔\n차량 입장하며 동시에 티켓팅\n정글버스도 이때 예약 (1인 1,500엔)', status: '확정' },
-      { id: 'sch-14', trip_id: T, day: 4, date: '2027-01-15', start_time: '09:00', end_time: '', title: '후쿠오카 공항으로 출발', category: '이동', location_name: '후쿠오카공항', map_url: '', notes: '', status: '확정' },
-      { id: 'sch-15', trip_id: T, day: 4, date: '2027-01-15', start_time: '11:55', end_time: '13:00', title: '귀국 비행', category: '이동', location_name: '후쿠오카공항 → 김해국제공항', map_url: '', notes: '', status: '확정' },
-      { id: 'sch-10', trip_id: T, day: '', date: '', start_time: '', end_time: '', title: '쇼핑: 단톤', category: '쇼핑', location_name: '단톤', map_url: '', notes: '일정 미정', status: '예비' },
-      { id: 'sch-16', trip_id: T, day: '', date: '', start_time: '', end_time: '', title: '쇼핑: 칼디', category: '쇼핑', location_name: '칼디', map_url: '', notes: '포션 커피', status: '예비' },
-      { id: 'sch-17', trip_id: T, day: '', date: '', start_time: '', end_time: '', title: '쇼핑: 단우 옷', category: '쇼핑', location_name: '', map_url: '', notes: '', status: '예비' },
-      { id: 'sch-18', trip_id: T, day: '', date: '', start_time: '', end_time: '', title: '쇼핑: 아가짱 혼포', category: '쇼핑', location_name: '아가짱 혼포', map_url: '', notes: '빨대 세정제', status: '예비' },
-    ],
-    accommodations: [
-      { id: 'acc-01', trip_id: T, day: 1, name: '하카타 숙소', check_in: '2027-01-12 15:00', check_out: '2027-01-15 11:00', address: HOTEL, map_url: '', confirmation_code: '', price: '', currency: 'JPY', paid_by: '', notes: '체크인/아웃 시각과 숙소명은 예약 확인 후 수정' },
-    ],
-    budget: [
-      { id: 'bud-01', trip_id: T, date: '2027-01-14', category: '입장료', item: '아프리칸 사파리 (성인 2)', amount: 5200, currency: 'JPY', paid_by: '', split_with: '전체', is_settled: false, notes: '예상 금액' },
-      { id: 'bud-02', trip_id: T, date: '2027-01-14', category: '입장료', item: '사파리 정글버스 (1인 1,500엔 × 2)', amount: 3000, currency: 'JPY', paid_by: '', split_with: '전체', is_settled: false, notes: '예상 금액 · 인원 확인' },
-    ],
-    checklist: checklist,
-    memories: [],
-  };
-})();
-
-// 시드 장소의 대략적 좌표 (정확한 위치는 웹에서 구글맵 링크를 붙여넣어 수정)
-(function () {
-  const GEO = {
-    'sch-02': [35.1795, 128.9382], 'sch-03': [35.1795, 128.9382], 'sch-04': [33.5853, 130.4508],
-    'sch-05': [33.5836, 130.4136], 'sch-06': [33.5902, 130.4206], 'sch-07': [33.5855, 130.4085],
-    'sch-08': [33.5897, 130.4207], 'sch-09': [33.4437, 131.4044], 'acc-01': [33.5836, 130.4136],
-    'sch-14': [33.5853, 130.4508], 'sch-15': [33.5853, 130.4508],
-  };
-  SEED.schedule.concat(SEED.accommodations).forEach(function (r) {
-    const g = GEO[r.id];
-    r.lat = g ? g[0] : ''; r.lng = g ? g[1] : '';
-  });
-})();

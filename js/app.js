@@ -140,7 +140,7 @@
       { k: 'country', label: '나라', ph: '예: 한국', half: true },
       { k: 'start_date', label: '출발일', type: 'date', half: true },
       { k: 'end_date', label: '도착일', type: 'date', half: true },
-      { k: 'travelers', label: '함께한 사람', ph: '쉼표로 구분 (예: 은혜, 병준, 단우)', list: memberNames() },
+      { k: 'travelers', label: '함께한 사람', ph: '쉼표로 구분 (가족 탭에 등록한 이름)', list: memberNames() },
       { k: 'cover_emoji', label: '대표 이모지', type: 'emoji', options: EMOJIS },
       { k: 'cover_image_url', label: '커버 사진 URL', type: 'url', ph: '구글 드라이브 공유 링크도 가능' },
       { k: 'summary', label: '한 줄 소개', type: 'textarea' },
@@ -352,17 +352,15 @@
     openModal(`
       <form class="form">
         <header class="modal-head"><h3>연결 설정</h3><button type="button" class="icon-btn" data-close aria-label="닫기">✕</button></header>
-        <div class="settings-status ${live ? 'live' : ''}">${live ? '🟢 구글시트와 연결되어 있어요' : '🟡 데모 모드 — 이 브라우저에만 저장돼요'}</div>
+        <div class="settings-status ${live ? 'live' : ''}">${live ? '🟢 구글시트와 연결되어 있어요' : '🟡 아직 구글시트와 연결되지 않았어요'}</div>
         <div class="form-grid">
-          <div class="field"><label for="s-url">Apps Script 웹 앱 URL</label><input id="s-url" name="url" type="url" value="${esc(localStorage.getItem('ft_api_url') || CFG.API_URL || '')}" placeholder="https://script.google.com/macros/s/.../exec"><small>비워두면 데모 모드로 동작해요.</small></div>
+          <div class="field"><label for="s-url">Apps Script 웹 앱 URL</label><input id="s-url" name="url" type="url" value="${esc(localStorage.getItem('ft_api_url') || CFG.API_URL || '')}" placeholder="https://script.google.com/macros/s/.../exec"><small>보통은 GitHub 저장소 변수 API_URL 로 자동 설정돼요.</small></div>
           <div class="field"><label for="s-token">가족 암호</label><input id="s-token" name="token" type="password" value="${esc(API.token())}" autocomplete="off"><small>구글시트 settings 탭의 password 값. 이 기기에만 저장돼요.</small></div>
         </div>
-        <p class="settings-links"><a href="${esc(CFG.SHEET_URL)}" target="_blank" rel="noopener">📄 구글시트 열기</a>${live ? '' : ' · <button type="button" class="linklike" data-reset-demo>데모 데이터 초기화</button>'}</p>
+        <p class="settings-links"><a href="${esc(CFG.SHEET_URL)}" target="_blank" rel="noopener">📄 구글시트 열기</a></p>
         <footer class="modal-foot"><span></span><div><button type="button" class="btn ghost" data-close>취소</button> <button type="submit" class="btn primary">저장하고 불러오기</button></div></footer>
       </form>`, (root) => {
       const form = $('form', root);
-      const reset = $('[data-reset-demo]', root);
-      reset && reset.addEventListener('click', () => { if (confirm('데모 데이터를 처음 상태로 되돌릴까요?')) { API.resetDemo(); closeModal(); reload(); } });
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         const u = form.elements.url.value.trim();
@@ -376,8 +374,18 @@
   /* ───────── views ───────── */
   function render() {
     const app = $('#app');
-    $('#mode-pill').innerHTML = API.isLive() ? '<span class="dot live"></span>구글시트 연결됨' : '<span class="dot"></span>데모 모드';
+    $('#mode-pill').innerHTML = API.isLive() ? '<span class="dot live"></span>구글시트 연결됨' : '<span class="dot"></span>연결 안 됨';
     if (ui.loading) { app.innerHTML = `<div class="loading"><div class="loading-suitcase">🧳</div><p>여행 가방을 여는 중…</p></div>`; return; }
+    if (ui.error === 'not_configured') {
+      app.innerHTML = `<section class="login"><div class="login-card">
+        <div class="login-emoji">🧳</div>
+        <h1>구글시트와 아직 연결되지 않았어요</h1>
+        <p class="muted">모든 여행 기록은 구글시트 백엔드에 저장돼요.<br>Apps Script 웹 앱 URL을 GitHub 저장소 변수 <b>API_URL</b>에 등록하면 자동으로 연결돼요.</p>
+        <button class="btn primary" data-action="settings">이 기기에서 직접 연결하기</button>
+        <a class="linklike small" href="${esc(CFG.SHEET_URL)}" target="_blank" rel="noopener">📄 구글시트 열기</a>
+      </div></section>`;
+      return;
+    }
     if (ui.error === 'unauthorized') { app.innerHTML = viewLogin(); setTimeout(() => { const i = $('#login-pw'); i && i.focus(); }, 50); return; }
     if (ui.error) {
       app.innerHTML = `<div class="empty big"><div class="empty-emoji">🥲</div><h2>데이터를 불러오지 못했어요</h2><p>${esc(ui.error === 'unauthorized' ? '가족 암호가 맞지 않아요.' : ui.error)}</p>

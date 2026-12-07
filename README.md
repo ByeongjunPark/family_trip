@@ -16,7 +16,8 @@ Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. �
 3. `Code.gs` 내용을 모두 지우고 이 저장소의 [`apps-script/Code.gs`](apps-script/Code.gs)를 붙여넣은 뒤 저장합니다.
 4. 상단 함수 선택에서 **`setup`** 을 고르고 **실행**합니다. 처음 실행할 때는 권한 승인 창이 뜹니다.
    - 탭(`trips`, `members`, `memories`)과 컬럼(`trip_id`, `lat`, `lng`, `currency`)을 자동으로 추가합니다.
-   - 시트가 비어 있으면 **후쿠오카 여행 데이터**(기존 '후쿠오카 여행' 시트 내용)를 넣습니다.
+   - `settings` 탭(password, import_from)을 만듭니다.
+   - 다른 시트의 데이터를 옮기려면 `settings` 탭의 `import_from`에 그 시트 주소를 적고 `setup`을 다시 실행합니다. 탭 이름과 헤더가 같아야 하고, 같은 id는 건너뜁니다.
    - 위치가 없는 일정·숙소는 좌표를 자동으로 검색해서 채웁니다.
 5. (권장) 시트에 새로 생긴 **`settings` 탭**의 `password` 행 B열에 **가족 비밀번호**를 적습니다.
    - 비밀번호를 적으면 사이트에 처음 들어올 때 로그인 화면이 뜹니다. 기기마다 한 번만 입력하면 됩니다.
@@ -47,7 +48,7 @@ Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. �
 - 업로드할 때 긴 변 1600px JPEG로 줄여서 올립니다(빠르고 용량 절약).
 - 회사 도메인 정책으로 링크 공유가 막혀 있으면 사진을 Apps Script를 통해 받아와서 보여줍니다.
 - 웹에서 사진을 삭제하면 드라이브에서는 휴지통으로 이동합니다.
-- URL이 없으면 **데모 모드**로 동작합니다. 데이터는 그 브라우저에만 저장됩니다.
+- 코드에는 여행 데이터가 없습니다. **모든 데이터는 구글시트 백엔드에만** 있고, URL이 없으면 연결 안내 화면이 나옵니다.
 
 ## 3. 사용 팁 (가족용)
 
@@ -77,7 +78,6 @@ Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. �
 - 날짜 `YYYY-MM-DD`, 시각 `HH:MM`, 일시 `YYYY-MM-DD HH:MM`, 불리언 `TRUE`/`FALSE`
 - 일정 분류: 이동 · 식사 · 관광 · 휴식 · 쇼핑 · 기타 / 상태: 확정 · 예비 · 취소
 - 사진(`cover_image_url`, `photo_url`)은 구글 드라이브 공유 링크도 됩니다. 단, "링크가 있는 모든 사용자"로 공유해야 보입니다.
-- 시드 데이터의 좌표는 대략적인 위치입니다. 정확한 위치는 구글맵 링크로 수정하세요.
 
 ### API (Apps Script 웹 앱)
 - `GET ?action=all&token=…` → 모든 탭 데이터
@@ -97,9 +97,8 @@ GitHub Actions([`.github/workflows/pages.yml`](.github/workflows/pages.yml))가 
 index.html          화면 뼈대
 css/style.css       따뜻한 저널 테마
 js/config.js        API URL 등 기본 설정
-js/api.js           데이터 계층 (Apps Script / 데모 localStorage)
+js/api.js           데이터 계층 (구글시트 백엔드 전용)
 js/map.js           Leaflet 지도, 동선, 실시간 위치
 js/app.js           화면/라우팅/폼
-js/demo-data.js     데모 모드 초기 데이터 (후쿠오카)
 apps-script/        Google Apps Script 백엔드 (Code.gs, appsscript.json)
 ```
