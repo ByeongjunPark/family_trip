@@ -100,23 +100,24 @@ function expectedPassword_() {
   const cache = CacheService.getScriptCache();
   const cached = cache.get('family_pw');
   if (cached !== null) return cached;
-  let pw = '';
-  const sh = ss_().getSheetByName(SETTINGS_SHEET);
-  if (sh && sh.getLastRow() >= 2) {
-    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
-      if (String(r[0]).trim() === 'password') pw = String(r[1]).trim();
-    });
-  }
+  let pw = settingValue_('password');
   if (!pw) pw = PropertiesService.getScriptProperties().getProperty('ACCESS_TOKEN') || '';
   cache.put('family_pw', pw, 60);
   return pw;
 }
 
+// 'settings' 탭 찾기 (대소문자/공백 무시)
+function settingsSheet_(ss) {
+  return (ss || ss_()).getSheets().filter(function (s) { return s.getName().trim().toLowerCase() === SETTINGS_SHEET; })[0] || null;
+}
+
 function ensureSettings_(ss) {
-  let sh = ss.getSheetByName(SETTINGS_SHEET);
-  if (!sh) sh = ss.insertSheet(SETTINGS_SHEET);
-  if (sh.getLastRow() < 1) sh.getRange(1, 1, 1, 3).setValues([['key', 'value', 'notes']]).setFontWeight('bold').setBackground('#F6E7D3');
-  const keys = sh.getLastRow() >= 2 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
+  let sh = settingsSheet_(ss);
+  if (!sh) {
+    sh = ss.insertSheet(SETTINGS_SHEET);
+    sh.getRange(1, 1, 1, 3).setValues([['key', 'value', 'notes']]).setFontWeight('bold').setBackground('#F6E7D3');
+  }
+  const keys = sh.getLastRow() >= 1 ? sh.getRange(1, 1, sh.getLastRow(), 1).getValues().map(function (r) { return String(r[0]).trim(); }) : [];
   if (keys.indexOf('password') === -1) {
     sh.appendRow(['password', '', '가족 비밀번호. 비워두면 누구나 접근 가능. 바꾸면 1분 안에 반영되고 모든 기기에서 다시 로그인해야 함']);
   }
@@ -124,7 +125,6 @@ function ensureSettings_(ss) {
     sh.appendRow(['import_from', '', '(선택) 데이터를 가져올 구글시트 주소. 탭/헤더가 같으면 setup 실행 시 복사됨 (같은 id 는 건너뜀)']);
   }
   sh.getRange('B:B').setNumberFormat('@');
-  sh.setFrozenRows(1);
 }
 
 function sheetName_(name) {
@@ -164,7 +164,7 @@ function setup() {
 
   // settings 탭의 import_from 에 시트 주소가 있으면 그 시트의 데이터를 가져온다
   const importFrom = settingValue_('import_from');
-  if (importFrom) importData();
+  if (importFrom) importData(); else Logger.log('settings 탭에 import_from 이 비어 있어 가져오기는 건너뜀');
 
   backfillCoords();
   Logger.log('setup 완료 (schema v' + SCHEMA_VERSION + ', 연결된 기존 행 ' + orphan + '개)');
@@ -236,11 +236,12 @@ function importData(source) {
   return report;
 }
 
+// settings 탭에서 A열 = key 인 행의 B열 값 (헤더 유무와 상관없이 모든 행 검색)
 function settingValue_(key) {
-  const sh = ss_().getSheetByName(SETTINGS_SHEET);
-  if (!sh || sh.getLastRow() < 2) return '';
+  const sh = settingsSheet_();
+  if (!sh || sh.getLastRow() < 1) return '';
   let v = '';
-  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+  sh.getRange(1, 1, sh.getLastRow(), 2).getDisplayValues().forEach(function (r) {
     if (String(r[0]).trim() === key) v = String(r[1]).trim();
   });
   return v;
