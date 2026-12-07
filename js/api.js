@@ -68,6 +68,8 @@ window.FT_API = (function () {
     async removeTrip(id) { requireLive(); await post({ action: 'deleteTrip', id }); },
     /** payload: { trip_id, day, date, filename, mime, data(base64), caption, uploaded_by } */
     async uploadPhoto(payload) { requireLive(); return (await post({ action: 'uploadPhoto', ...payload })).row; },
+    async searchPlaces(q, country) { requireLive(); return (await getJSON({ action: 'geocode', q, country: country || '' })).data || []; },
+    async resolveUrl(u) { requireLive(); return (await getJSON({ action: 'resolveUrl', url: u })).data; },
     async photoData(fileId) {
       const body = await getJSON({ action: 'photo', file_id: fileId });
       return `data:${body.data.mime};base64,${body.data.base64}`;

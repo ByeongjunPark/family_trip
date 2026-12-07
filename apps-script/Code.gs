@@ -53,6 +53,8 @@ function doGet(e) {
     if (action === 'all') return json_({ ok: true, schema_version: SCHEMA_VERSION, data: readAll_() });
     if (action === 'list') return json_({ ok: true, data: readSheet_(sheetName_(p.sheet)) });
     if (action === 'photo') return json_({ ok: true, data: photoData_(p.file_id) });
+    if (action === 'geocode') return json_({ ok: true, data: searchPlaces_(p.q, p.country) });
+    if (action === 'resolveUrl') return json_({ ok: true, data: resolveMapUrl_(p.url) });
     throw new Error('unknown action: ' + action);
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err) });
@@ -402,6 +404,42 @@ function geocode_(query, region) {
     }
   } catch (e) { /* quota 등 */ }
   return null;
+}
+
+/** 웹의 '위치 찾기' 검색: 장소명/주소 → 후보 목록 (최대 6개) */
+function searchPlaces_(q, country) {
+  q = String(q || '').trim();
+  if (!q) return [];
+  const g = Maps.newGeocoder().setLanguage('ko');
+  const region = COUNTRY_REGION[String(country || '').trim()];
+  if (region) g.setRegion(region);
+  const r = g.geocode(q);
+  if (r.status !== 'OK') return [];
+  return r.results.slice(0, 6).map(function (x) {
+    const l = x.geometry.location;
+    const first = (x.address_components && x.address_components[0]) ? x.address_components[0].long_name : '';
+    return { name: first || q, address: x.formatted_address, lat: Math.round(l.lat * 1e6) / 1e6, lng: Math.round(l.lng * 1e6) / 1e6 };
+  });
+}
+
+/** 구글맵 공유 링크(짧은 링크 포함) → 좌표 + 장소명 */
+function resolveMapUrl_(url) {
+  url = String(url || '').trim();
+  if (!/^https?:\/\//.test(url)) return null;
+  let s = url;
+  try {
+    for (let i = 0; i < 5; i++) {
+      const res = UrlFetchApp.fetch(s, { followRedirects: false, muteHttpExceptions: true });
+      const loc = res.getHeaders()['Location'] || res.getHeaders()['location'];
+      if (!loc) break;
+      s = loc;
+    }
+  } catch (e) { /* ignore */ }
+  const c = parseCoords_(s);
+  let name = '';
+  const m = decodeURIComponent(s).match(/\/place\/([^/@?]+)/);
+  if (m) name = m[1].replace(/\+/g, ' ');
+  return c ? { lat: c.lat, lng: c.lng, name: name } : (name ? Object.assign({ name: name }, (searchPlaces_(name)[0] || {})) : null);
 }
 
 /** 일정/숙소 행에 좌표가 없으면 지도 링크 → 장소명/주소 순으로 찾아서 채운다 */

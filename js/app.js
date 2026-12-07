@@ -130,8 +130,8 @@
   const people = () => [...new Set([...memberNames(), '공용'])];
   const GEO_FIELDS = [
     { k: '_geo', type: 'geobtn' },
-    { k: 'lat', label: '위도', type: 'number', half: true, adv: true },
-    { k: 'lng', label: '경도', type: 'number', half: true, adv: true },
+    { k: 'lat', type: 'hidden' },
+    { k: 'lng', type: 'hidden' },
   ];
   const FIELDS = {
     trips: () => [
@@ -162,8 +162,8 @@
       { k: 'category', label: '분류', type: 'select', options: CAT.schedule, half: true },
       { k: 'status', label: '상태', type: 'select', options: ['확정', '예비', '취소'], half: true },
       { k: 'location_name', label: '장소', ph: '예: 하카타역, 오오이시 스미요시점' },
-      { k: 'map_url', label: '구글맵 링크 (선택)', type: 'url', hint: '구글맵에서 [공유 → 링크 복사] 후 붙여넣으면 위치가 정확해져요' },
       ...GEO_FIELDS,
+      { k: 'map_url', label: '구글맵 링크 (선택)', type: 'url', ph: '구글맵 앱 → 공유 → 링크 복사 → 붙여넣기', hint: '붙여넣으면 위치가 자동으로 정확하게 잡혀요' },
       { k: 'notes', label: '메모', type: 'textarea' },
     ],
     accommodations: () => [
@@ -173,8 +173,8 @@
       { k: 'check_in', label: '체크인', type: 'datetime', half: true },
       { k: 'check_out', label: '체크아웃', type: 'datetime', half: true },
       { k: 'address', label: '주소' },
-      { k: 'map_url', label: '구글맵 링크 (선택)', type: 'url' },
       ...GEO_FIELDS,
+      { k: 'map_url', label: '구글맵 링크 (선택)', type: 'url', ph: '구글맵 앱 → 공유 → 링크 복사 → 붙여넣기' },
       { k: 'price', label: '금액', type: 'number', half: true },
       { k: 'currency', label: '통화', type: 'select', options: CURRENCIES, half: true },
       { k: 'paid_by', label: '결제자', list: people() },
@@ -219,15 +219,29 @@
     const first = $('input:not([type=hidden]),textarea,select', root); if (first) setTimeout(() => first.focus(), 50);
     onMount && onMount(root);
   }
-  function closeModal() { const root = $('#modal-root'); root.classList.remove('open'); root.innerHTML = ''; document.body.style.overflow = ''; }
+  let modalCleanup = null;
+  function closeModal() {
+    if (modalCleanup) { try { modalCleanup(); } catch (e) { /* ignore */ } modalCleanup = null; }
+    const root = $('#modal-root'); root.classList.remove('open'); root.innerHTML = ''; document.body.style.overflow = '';
+  }
 
   function fieldHtml(f, v) {
     const id = `f-${f.k}`;
     const val = v ?? '';
     let input;
     switch (f.type) {
+      case 'hidden': return `<input type="hidden" name="${f.k}" value="${esc(val)}">`;
       case 'geobtn':
-        return `<div class="field geo-row"><div class="geo-status" data-geo-status></div><button type="button" class="btn ghost small" data-geo-here>📍 지금 있는 곳으로</button><button type="button" class="linklike small" data-geo-adv>좌표 직접 입력</button></div>`;
+        return `<div class="field place-box">
+          <label>📍 지도 위치</label>
+          <div class="place-search">
+            <input type="search" data-place-q placeholder="장소 이름이나 주소로 검색" enterkeyhint="search" autocomplete="off">
+            <button type="button" class="btn primary small" data-place-go>검색</button>
+          </div>
+          <ul class="place-results" data-place-results hidden></ul>
+          <div class="place-map" data-place-map></div>
+          <div class="place-foot"><span class="geo-status" data-geo-status></span><button type="button" class="btn ghost small" data-geo-here>📍 지금 있는 곳</button></div>
+        </div>`;
       case 'textarea': input = `<textarea id="${id}" name="${f.k}" rows="${f.rows || 3}" placeholder="${esc(f.ph || '')}">${esc(val)}</textarea>`; break;
       case 'select': {
         const opts = [...f.options]; if (val && !opts.includes(val)) opts.push(val);
@@ -251,6 +265,106 @@
       }
     }
     return `<div class="field ${f.half ? 'half' : ''} ${f.adv ? 'adv' : ''}"><label for="${id}">${esc(f.label)}${f.req ? ' <b>*</b>' : ''}</label>${input}${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</div>`;
+  }
+
+  /* ── 위치 찾기: 검색 → 후보 선택 → 미니 지도에서 핀 조정 / 구글맵 링크 / 현재 위치 ── */
+  function mountPlacePicker(form, sheet, row) {
+    const latEl = form.elements.lat, lngEl = form.elements.lng;
+    const nameEl = form.elements.location_name || form.elements.address;
+    const urlEl = form.elements.map_url;
+    const qEl = $('[data-place-q]', form);
+    const goBtn = $('[data-place-go]', form);
+    const list = $('[data-place-results]', form);
+    const status = $('[data-geo-status]', form);
+    const trip = byId('trips', row.trip_id) || {};
+    const has = () => latEl.value !== '' && lngEl.value !== '';
+    let map = null, marker = null, results = [];
+
+    const paint = (msg) => {
+      status.className = `geo-status ${has() ? 'ok' : ''}`;
+      status.textContent = msg || (has() ? '✅ 지도에 표시돼요 · 핀을 끌거나 지도를 눌러 옮길 수 있어요' : '위치를 검색해서 골라주세요');
+    };
+    const setPoint = (lat, lng, msg, zoom) => {
+      latEl.value = (+lat).toFixed(6); lngEl.value = (+lng).toFixed(6);
+      if (map) {
+        const ll = [+lat, +lng];
+        if (!marker) {
+          marker = L.marker(ll, { draggable: true }).addTo(map);
+          marker.on('dragend', () => { const p = marker.getLatLng(); setPoint(p.lat, p.lng, '✅ 핀 위치로 정했어요', null); });
+        } else marker.setLatLng(ll);
+        if (zoom !== null) map.setView(ll, zoom || Math.max(map.getZoom(), 16));
+      }
+      paint(msg);
+    };
+
+    // 미니 지도
+    if (window.L) {
+      const el = $('[data-place-map]', form);
+      map = L.map(el, { zoomControl: true, attributionControl: false }).setView(has() ? [+latEl.value, +lngEl.value] : [36, 128], has() ? 16 : 4);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+      map.on('click', (e) => setPoint(e.latlng.lat, e.latlng.lng, '✅ 누른 곳으로 정했어요', null));
+      if (has()) setPoint(latEl.value, lngEl.value, null, 16);
+      setTimeout(() => map && map.invalidateSize(), 150);
+      modalCleanup = () => { map.remove(); map = null; };
+    }
+
+    const pick = (r) => {
+      setPoint(r.lat, r.lng, `✅ ${r.name || r.address} (으)로 정했어요`);
+      if (nameEl && !nameEl.value.trim()) nameEl.value = sheet === 'accommodations' ? (r.address || r.name) : r.name;
+      if (sheet === 'accommodations' && form.elements.address && !form.elements.address.value.trim()) form.elements.address.value = r.address;
+      list.hidden = true;
+    };
+    const renderList = () => {
+      list.innerHTML = results.map((r, i) => `<li><button type="button" data-i="${i}"><strong>${esc(r.name)}</strong><small>${esc(r.address)}</small></button></li>`).join('')
+        || '<li class="empty-li">검색 결과가 없어요. 다른 이름이나 주소로 찾아보거나, 지도를 직접 눌러주세요.</li>';
+      list.hidden = false;
+    };
+    const search = async (auto) => {
+      const q = qEl.value.trim();
+      if (!q) { qEl.focus(); return; }
+      if (!API.isLive()) { paint('구글시트에 연결된 뒤에 검색할 수 있어요'); return; }
+      goBtn.disabled = true; goBtn.textContent = '찾는 중…';
+      try {
+        results = await API.searchPlaces(q, trip.country);
+        renderList();
+        if (auto && results.length) pick(results[0]);
+      } catch (e) { paint('검색하지 못했어요: ' + e.message); }
+      goBtn.disabled = false; goBtn.textContent = '검색';
+    };
+    list.addEventListener('click', (e) => { const b = e.target.closest('button[data-i]'); if (b) pick(results[+b.dataset.i]); });
+    goBtn.addEventListener('click', () => search(false));
+    qEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(false); } });
+
+    // 장소 이름을 쓰면 검색창에도 반영, 위치가 없으면 자동으로 첫 결과 지정
+    qEl.value = (nameEl && nameEl.value) || '';
+    if (nameEl) nameEl.addEventListener('change', () => {
+      qEl.value = nameEl.value;
+      if (nameEl.value.trim()) search(!has()); // 위치가 이미 있으면 목록만 보여주고 고르게 함
+    });
+
+    // 구글맵 링크 붙여넣기
+    if (urlEl) urlEl.addEventListener('change', async () => {
+      const u = urlEl.value.trim(); if (!u) return;
+      const c = window.FT_MAP.coordsFromUrl(u);
+      if (c) { setPoint(c.lat, c.lng, '✅ 구글맵 링크 위치로 정했어요'); return; }
+      if (!API.isLive()) return;
+      paint('구글맵 링크에서 위치를 찾는 중…');
+      try {
+        const r = await API.resolveUrl(u);
+        if (r && r.lat !== undefined) {
+          setPoint(r.lat, r.lng, `✅ ${r.name || '구글맵 링크'} 위치로 정했어요`);
+          if (nameEl && !nameEl.value.trim() && r.name) { nameEl.value = r.name; qEl.value = r.name; }
+        } else paint('링크에서 위치를 찾지 못했어요. 검색으로 골라주세요');
+      } catch (e) { paint('링크를 확인하지 못했어요: ' + e.message); }
+    });
+
+    $('[data-geo-here]', form).addEventListener('click', async (ev) => {
+      const b = ev.currentTarget; b.disabled = true; b.textContent = '찾는 중…';
+      try { const p = await window.FT_MAP.locateOnce(); setPoint(p.lat, p.lng, '✅ 지금 있는 곳으로 정했어요', 17); }
+      catch (err) { toast(err.message, 'error'); }
+      b.disabled = false; b.textContent = '📍 지금 있는 곳';
+    });
+    paint();
   }
 
   function openForm(sheet, row, isNew) {
@@ -277,31 +391,7 @@
         const custom = $('.swatch-custom', box);
         custom && custom.addEventListener('input', () => { $$('.swatch', box).forEach((x) => x.classList.remove('on')); hidden.value = custom.value.trim(); });
       });
-      // 위치 상태 & 현재 위치 버튼
-      const geoStatus = $('[data-geo-status]', form);
-      if (geoStatus) {
-        const latEl = form.elements.lat, lngEl = form.elements.lng;
-        const paint = () => {
-          const ok = latEl.value !== '' && lngEl.value !== '';
-          geoStatus.className = `geo-status ${ok ? 'ok' : ''}`;
-          geoStatus.textContent = ok ? '🗺️ 지도에 표시돼요' : (API.isLive() ? '📍 저장하면 장소명·주소로 위치를 자동으로 찾아요' : '📍 위치 없음 (구글맵 링크를 붙이거나 현재 위치 사용)');
-        };
-        paint();
-        const placeKeys = ['location_name', 'address', 'map_url'].filter((k) => form.elements[k]);
-        placeKeys.forEach((k) => form.elements[k].addEventListener('change', () => {
-          const c = window.FT_MAP.coordsFromUrl(form.elements.map_url && form.elements.map_url.value);
-          if (c) { latEl.value = c.lat; lngEl.value = c.lng; } else if (k !== 'map_url' || form.elements.map_url.value) { latEl.value = ''; lngEl.value = ''; }
-          paint();
-        }));
-        [latEl, lngEl].forEach((el) => el.addEventListener('input', paint));
-        $('[data-geo-here]', form).addEventListener('click', async (ev) => {
-          const b = ev.currentTarget; b.disabled = true; b.textContent = '찾는 중…';
-          try { const p = await window.FT_MAP.locateOnce(); latEl.value = p.lat.toFixed(6); lngEl.value = p.lng.toFixed(6); paint(); toast('현재 위치를 넣었어요'); }
-          catch (err) { toast(err.message, 'error'); }
-          b.disabled = false; b.textContent = '📍 지금 있는 곳으로';
-        });
-        $('[data-geo-adv]', form).addEventListener('click', () => form.classList.toggle('show-adv'));
-      }
+      if ($('[data-place-map]', form)) mountPlacePicker(form, sheet, row);
       const del = $('[data-del]', form);
       del && del.addEventListener('click', () => {
         if (!confirm(`이 ${SHEET_LABEL[sheet]} 항목을 삭제할까요?`)) return;
@@ -315,7 +405,7 @@
           const el = form.elements[f.k];
           let v;
           if (f.type === 'checkbox') v = el.checked;
-          else if (f.type === 'number') v = el.value === '' ? '' : Number(el.value);
+          else if (f.type === 'number' || (f.type === 'hidden' && (f.k === 'lat' || f.k === 'lng'))) v = el.value === '' ? '' : Number(el.value);
           else if (f.type === 'datetime') v = el.value.replace('T', ' ');
           else v = el.value.trim();
           if (f.req && (v === '' || v === null)) { el.focus(); el.classList.add('invalid'); toast(`${f.label}을(를) 입력해 주세요`, 'error'); return; }
