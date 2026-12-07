@@ -412,7 +412,9 @@
         const out = { ...row };
         for (const f of fields) {
           if (f.type === 'geobtn') continue;
-          const el = form.elements[f.k];
+          // form.elements[f.k] 는 'item' 같은 이름에서 컬렉션 메서드(item())를 돌려주므로 namedItem 사용
+          const el = form.elements.namedItem(f.k);
+          if (!el) continue;
           let v;
           if (f.type === 'checkbox') v = el.checked;
           else if (f.type === 'number' || (f.type === 'hidden' && (f.k === 'lat' || f.k === 'lng'))) v = el.value === '' ? '' : Number(el.value);
