@@ -18,8 +18,10 @@ Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. �
    - 탭(`trips`, `members`, `memories`)과 컬럼(`trip_id`, `lat`, `lng`, `currency`)을 자동으로 추가합니다.
    - 시트가 비어 있으면 **후쿠오카 여행 데이터**(기존 '후쿠오카 여행' 시트 내용)를 넣습니다.
    - 위치가 없는 일정·숙소는 좌표를 자동으로 검색해서 채웁니다.
-5. (권장) **프로젝트 설정 ⚙️ → 스크립트 속성**에서 `ACCESS_TOKEN` = *가족 암호*를 추가합니다.
-   암호를 설정하면 암호를 아는 기기만 데이터를 보거나 고칠 수 있습니다. 예약번호 같은 정보를 보호하려면 꼭 설정하세요.
+5. (권장) 시트에 새로 생긴 **`settings` 탭**의 `password` 행 B열에 **가족 비밀번호**를 적습니다.
+   - 비밀번호를 적으면 사이트에 처음 들어올 때 로그인 화면이 뜹니다. 기기마다 한 번만 입력하면 됩니다.
+   - 비워두면 누구나 접근할 수 있습니다. 바꾸면 1분 안에 반영되고, 모든 기기에서 다시 로그인해야 합니다.
+   - `settings` 탭은 웹으로 내보내지 않습니다.
 6. **배포 → 새 배포 → 유형: 웹 앱**을 고르고 아래처럼 설정한 뒤 배포합니다.
    - 실행 계정: **나**
    - 액세스 권한: **모든 사용자**
@@ -27,12 +29,24 @@ Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. �
 
 > 코드를 수정한 뒤에는 **배포 → 배포 관리 → ✏️ → 버전: 새 버전**으로 다시 배포해야 반영됩니다. URL은 그대로 유지됩니다.
 
-## 2. 웹페이지 연결
+## 2. 웹페이지 연결 (GitHub Variable)
 
-- [`js/config.js`](js/config.js)의 `API_URL`에 웹 앱 URL을 넣어 커밋합니다. 그러면 모든 기기가 자동으로 연결됩니다.
-- 가족 암호는 **초대 링크**로 전달하세요: `https://byeongjunpark.github.io/family_trip/?key=가족암호`
-  링크를 한 번 열면 그 기기에 암호가 저장되고, 주소창에서는 암호가 지워집니다. 이후로는 그냥 사이트 주소로 들어오면 됩니다.
-- **가족 암호는 절대 커밋하지 마세요.** (⚙️ 설정에서도 직접 입력할 수 있습니다.)
+1. GitHub 저장소에서 **Settings → Secrets and variables → Actions → Variables 탭 → New repository variable**을 누르고 아래처럼 입력합니다.
+   - Name: `API_URL`
+   - Value: 웹 앱 URL (`https://script.google.com/macros/s/…/exec`)
+2. **Settings → Pages → Build and deployment → Source: GitHub Actions**를 고릅니다.
+3. **Actions 탭 → Deploy Pages → Run workflow**를 누릅니다. 이후에는 푸시할 때마다 자동으로 배포됩니다.
+
+이제 모든 기기가 자동으로 시트에 연결되고, 비밀번호는 로그인 화면에서 한 번만 입력하면 됩니다.
+- 초대 링크도 쓸 수 있습니다: `…/family_trip/?key=비밀번호`. 한 번 열면 그 기기에 저장되고, 주소창에서는 지워집니다.
+- 참고: URL은 브라우저가 써야 하므로 배포된 `config.js`에서 보입니다. 실제 보호 수단은 가족 비밀번호입니다.
+
+## 사진 (구글 드라이브)
+- 여행의 **📸 사진·추억** 탭에서 일차별 **📷 사진 올리기**를 누릅니다. 여러 장을 한 번에 고를 수 있습니다.
+- 사진은 드라이브 [가족여행](https://drive.google.com/drive/folders/1nV5H2jF-MnVIluRl_PjvlPzjxL5w--XI) 폴더의 `YYYY-MM 여행명/N일차 (날짜)/` 폴더에 저장되고, `photos` 탭에 기록됩니다.
+- 업로드할 때 긴 변 1600px JPEG로 줄여서 올립니다(빠르고 용량 절약).
+- 회사 도메인 정책으로 링크 공유가 막혀 있으면 사진을 Apps Script를 통해 받아와서 보여줍니다.
+- 웹에서 사진을 삭제하면 드라이브에서는 휴지통으로 이동합니다.
 - URL이 없으면 **데모 모드**로 동작합니다. 데이터는 그 브라우저에만 저장됩니다.
 
 ## 3. 사용 팁 (가족용)
@@ -57,6 +71,8 @@ Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. �
 | `budget` | id, **trip_id**, date, category, item, amount, currency, paid_by, split_with, is_settled, notes |
 | `checklist` | id, **trip_id**, item, category, assignee, quantity, is_packed, notes |
 | `memories` 🆕 | id, trip_id, date, title, content, photo_url, author, mood, created_at |
+| `photos` 🆕 | id, trip_id, day, date, file_id, url, caption, uploaded_by, created_at |
+| `settings` 🆕 | key, value, notes (`password` 행 = 가족 비밀번호, 웹에 노출 안 됨) |
 
 - 날짜 `YYYY-MM-DD`, 시각 `HH:MM`, 일시 `YYYY-MM-DD HH:MM`, 불리언 `TRUE`/`FALSE`
 - 일정 분류: 이동 · 식사 · 관광 · 휴식 · 쇼핑 · 기타 / 상태: 확정 · 예비 · 취소
@@ -73,7 +89,7 @@ Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. �
 
 ## 5. 배포
 
-정적 사이트라서 GitHub Pages(Settings → Pages → Branch: `main` / root)나 Cloudflare Pages에 그대로 올리면 됩니다.
+GitHub Actions([`.github/workflows/pages.yml`](.github/workflows/pages.yml))가 `main`에 푸시될 때마다 GitHub Pages로 배포합니다.
 
 ## 파일 구성
 

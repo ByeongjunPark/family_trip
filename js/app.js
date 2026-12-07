@@ -355,7 +355,7 @@
         <div class="settings-status ${live ? 'live' : ''}">${live ? '🟢 구글시트와 연결되어 있어요' : '🟡 데모 모드 — 이 브라우저에만 저장돼요'}</div>
         <div class="form-grid">
           <div class="field"><label for="s-url">Apps Script 웹 앱 URL</label><input id="s-url" name="url" type="url" value="${esc(localStorage.getItem('ft_api_url') || CFG.API_URL || '')}" placeholder="https://script.google.com/macros/s/.../exec"><small>비워두면 데모 모드로 동작해요.</small></div>
-          <div class="field"><label for="s-token">가족 암호</label><input id="s-token" name="token" type="password" value="${esc(API.token())}" autocomplete="off"><small>Apps Script의 ACCESS_TOKEN 값. 이 기기에만 저장돼요.</small></div>
+          <div class="field"><label for="s-token">가족 암호</label><input id="s-token" name="token" type="password" value="${esc(API.token())}" autocomplete="off"><small>구글시트 settings 탭의 password 값. 이 기기에만 저장돼요.</small></div>
         </div>
         <p class="settings-links"><a href="${esc(CFG.SHEET_URL)}" target="_blank" rel="noopener">📄 구글시트 열기</a>${live ? '' : ' · <button type="button" class="linklike" data-reset-demo>데모 데이터 초기화</button>'}</p>
         <footer class="modal-foot"><span></span><div><button type="button" class="btn ghost" data-close>취소</button> <button type="submit" class="btn primary">저장하고 불러오기</button></div></footer>
@@ -378,6 +378,7 @@
     const app = $('#app');
     $('#mode-pill').innerHTML = API.isLive() ? '<span class="dot live"></span>구글시트 연결됨' : '<span class="dot"></span>데모 모드';
     if (ui.loading) { app.innerHTML = `<div class="loading"><div class="loading-suitcase">🧳</div><p>여행 가방을 여는 중…</p></div>`; return; }
+    if (ui.error === 'unauthorized') { app.innerHTML = viewLogin(); setTimeout(() => { const i = $('#login-pw'); i && i.focus(); }, 50); return; }
     if (ui.error) {
       app.innerHTML = `<div class="empty big"><div class="empty-emoji">🥲</div><h2>데이터를 불러오지 못했어요</h2><p>${esc(ui.error === 'unauthorized' ? '가족 암호가 맞지 않아요.' : ui.error)}</p>
         <div class="row-gap"><button class="btn primary" data-action="settings">연결 설정</button><button class="btn ghost" data-action="reload">다시 시도</button></div></div>`;
@@ -483,10 +484,11 @@
   function viewTrip(t, tab) {
     const img = imgUrl(t.cover_image_url);
     const tabs = [
-      ['schedule', '일정', '🗓️'], ['map', '지도', '🗺️'], ['accommodations', '숙소', '🏨'], ['budget', '경비', '💰'], ['checklist', '준비물', '🎒'], ['memories', '추억', '📸'],
+      ['schedule', '일정', '🗓️'], ['map', '지도', '🗺️'], ['accommodations', '숙소', '🏨'], ['budget', '경비', '💰'], ['checklist', '준비물', '🎒'], ['memories', '사진·추억', '📸'],
     ];
     const body = { schedule: tabSchedule, map: tabMap, accommodations: tabStay, budget: tabBudget, checklist: tabChecklist, memories: tabMemories }[tab] || tabSchedule;
-    const count = (k) => (k === 'map' ? tripStops(t).filter((s) => window.FT_MAP.hasCoord(s)).length : ofTrip(k, t.id).length);
+    const count = (k) => (k === 'map' ? tripStops(t).filter((s) => window.FT_MAP.hasCoord(s)).length
+      : k === 'memories' ? ofTrip('memories', t.id).length + ofTrip('photos', t.id).length : ofTrip(k, t.id).length);
     return `
       <a class="back" href="#/">← 여행 앨범</a>
       <section class="trip-hero ${img ? 'has-img' : ''}" ${img ? `style="--cover:url('${esc(img)}')"` : ''}>
@@ -752,10 +754,115 @@
         </div>`).join('')}</div>` : emptyBox('🎒', '챙길 것들을 적어보세요.')}`;
   }
 
+  const photoSrc = (fid, w = 800) => `https://lh3.googleusercontent.com/d/${encodeURIComponent(fid)}=w${w}`;
+
+  function photoSection(t) {
+    const photos = ofTrip('photos', t.id);
+    const nights = tripNights(t);
+    const days = new Set(photos.map((p) => Number(p.day) || 0));
+    if (nights !== null) for (let d = 1; d <= nights + 1; d++) days.add(d);
+    const keys = [...days].sort((a, b) => (a || 999) - (b || 999));
+    if (!keys.length) keys.push(0);
+    const dateOf = (d) => (d && t.start_date ? addDays(t.start_date, d - 1) : '');
+    return `
+      <div class="section-head"><h2>사진첩</h2><span class="muted small">구글 드라이브 '가족여행' 폴더에 일차별로 저장돼요</span></div>
+      <div class="photo-days">${keys.map((d) => {
+        const list = photos.filter((p) => (Number(p.day) || 0) === d).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+        return `
+        <div class="photo-day">
+          <div class="photo-day-head">
+            <h3>${d ? `<span class="day-no" style="color:${window.FT_MAP.dayColor(d)}">Day ${d}</span> ${esc(fmtMD(dateOf(d)))}` : '<span class="day-no">언젠가</span> 날짜 미정'}</h3>
+            <span class="muted small">${list.length ? `${list.length}장` : ''}</span>
+            <label class="btn primary small upload-btn">📷 사진 올리기
+              <input type="file" accept="image/*" multiple hidden data-upload data-trip="${esc(t.id)}" data-day="${d || ''}" data-date="${esc(dateOf(d))}">
+            </label>
+          </div>
+          ${list.length ? `<div class="photo-grid">${list.map((p) => `
+            <button class="photo-thumb" data-action="photo" data-id="${esc(p.id)}" aria-label="${esc(p.caption || '사진 크게 보기')}">
+              <img src="${esc(photoSrc(p.file_id, 600))}" data-fid="${esc(p.file_id)}" alt="${esc(p.caption || '')}" loading="lazy" referrerpolicy="no-referrer">
+            </button>`).join('')}</div>` : '<p class="day-empty">아직 사진이 없어요.</p>'}
+        </div>`;
+      }).join('')}</div>`;
+  }
+
+  function openPhoto(p) {
+    const t = byId('trips', p.trip_id);
+    openModal(`
+      <div class="lightbox">
+        <header class="modal-head"><h3>${p.day ? `${esc(p.day)}일차` : '사진'} ${esc(fmtMD(p.date))}</h3><button type="button" class="icon-btn" data-close aria-label="닫기">✕</button></header>
+        <img src="${esc(photoSrc(p.file_id, 1600))}" data-fid="${esc(p.file_id)}" alt="${esc(p.caption || '')}" referrerpolicy="no-referrer">
+        <div class="lightbox-meta">
+          ${p.caption ? `<p>${esc(p.caption)}</p>` : ''}
+          <small class="muted">${p.uploaded_by ? `${esc(p.uploaded_by)} · ` : ''}${esc(t ? t.title : '')}</small>
+        </div>
+        <footer class="modal-foot">
+          <button type="button" class="btn ghost danger" data-del-photo>삭제</button>
+          <div>${safeUrl(p.url) ? `<a class="btn ghost" href="${esc(p.url)}" target="_blank" rel="noopener">드라이브에서 열기</a>` : ''} <button type="button" class="btn primary" data-close>닫기</button></div>
+        </footer>
+      </div>`, (root) => {
+      $('[data-del-photo]', root).addEventListener('click', () => {
+        if (!confirm('이 사진을 삭제할까요? 드라이브에서도 휴지통으로 이동해요.')) return;
+        closeModal(); deleteRow('photos', p.id);
+      });
+    });
+  }
+
+  // 업로드 전 사진 줄이기 (긴 변 1600px, JPEG) → 빠르고 드라이브 용량도 절약
+  function shrinkImage(file, max = 1600, quality = 0.85) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', quality).split(',')[1]);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`${file.name}: 이 형식은 열 수 없어요 (JPG/PNG로 올려주세요)`)); };
+      img.src = url;
+    });
+  }
+
+  async function uploadFiles(input) {
+    const files = Array.from(input.files || []);
+    const { trip, day, date } = input.dataset;
+    input.value = '';
+    if (!files.length) return;
+    if (!API.isLive()) { toast('사진 올리기는 구글시트에 연결된 뒤에 쓸 수 있어요', 'error'); return; }
+    const who = localStorage.getItem('ft_me') || '';
+    let ok = 0;
+    for (let i = 0; i < files.length; i++) {
+      toast(`사진 올리는 중… ${i + 1} / ${files.length}`);
+      try {
+        const data = await shrinkImage(files[i]);
+        const row = await API.uploadPhoto({ trip_id: trip, day: day ? Number(day) : '', date, filename: files[i].name.replace(/\.\w+$/, '') + '.jpg', mime: 'image/jpeg', data, caption: '', uploaded_by: who });
+        DB.photos.push({ ...row, day: row.day === '' ? '' : Number(row.day) });
+        ok++; render();
+      } catch (e) { toast(e.message, 'error'); await new Promise((r) => setTimeout(r, 1500)); }
+    }
+    if (ok) toast(`사진 ${ok}장을 올렸어요 📸`);
+  }
+
+  // 드라이브 링크 공유가 막힌 사진은 Apps Script 를 거쳐 가져온다
+  const photoCache = {};
+  document.addEventListener('error', async (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !img.dataset.fid || img.dataset.fallback) return;
+    img.dataset.fallback = '1';
+    const fid = img.dataset.fid;
+    try {
+      photoCache[fid] = photoCache[fid] || API.photoData(fid);
+      img.src = await photoCache[fid];
+    } catch (err) { img.alt = '사진을 불러오지 못했어요'; }
+  }, true);
+
   function tabMemories(t) {
     const items = ofTrip('memories', t.id).sort((a, b) => String(a.date).localeCompare(String(b.date)));
     return `
-      <div class="section-head"><h2>추억 노트</h2>${addBtn('memories', t, '추억 남기기', { date: tripPhase(t) === 'upcoming' ? t.start_date : ymd(new Date()) })}</div>
+      ${photoSection(t)}
+      <div class="section-head memo-head"><h2>추억 노트</h2>${addBtn('memories', t, '추억 남기기', { date: tripPhase(t) === 'upcoming' ? t.start_date : ymd(new Date()) })}</div>
       ${items.length ? `<div class="memories">${items.map((m, i) => {
         const img = imgUrl(m.photo_url);
         return `
@@ -769,6 +876,23 @@
           </div>
         </article>`;
       }).join('')}</div>` : emptyBox('📸', tripPhase(t) === 'upcoming' ? '여행이 시작되면 오늘의 이야기를 남겨주세요.' : '그날의 사진과 이야기를 남겨보세요.')}`;
+  }
+
+  function viewLogin() {
+    const retry = !!API.token();
+    return `
+      <section class="login">
+        <form class="login-card" data-login>
+          <div class="login-emoji">🧳</div>
+          <p class="eyebrow">Welcome home</p>
+          <h1>우리 가족 여행 기록</h1>
+          <p class="muted">가족 비밀번호를 입력해 주세요.<br>한 번 입력하면 이 기기에서는 다시 묻지 않아요.</p>
+          <input id="login-pw" name="pw" type="password" placeholder="가족 비밀번호" autocomplete="current-password" required>
+          <input name="me" type="text" placeholder="이름 (선택 · 사진 올린 사람 표시)" value="${esc(localStorage.getItem('ft_me') || '')}" autocomplete="nickname">
+          ${retry ? '<p class="login-err">비밀번호가 맞지 않아요. 다시 입력해 주세요.</p>' : ''}
+          <button class="btn primary" type="submit">들어가기</button>
+        </form>
+      </section>`;
   }
 
   function viewFamily() {
@@ -808,6 +932,7 @@
         else render();
         break;
       }
+      case 'photo': { const p = byId('photos', id); if (p) openPhoto(p); break; }
       case 'focus':
         if (window.FT_MAP.focus(id)) { const m = $('#trip-map'); m && m.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         break;
@@ -826,6 +951,15 @@
     if (e.key === 'Enter' && e.target.matches('[tabindex="0"][data-action]')) e.target.click();
   });
   window.addEventListener('hashchange', render);
+  document.addEventListener('change', (e) => { if (e.target.matches('input[data-upload]')) uploadFiles(e.target); });
+  document.addEventListener('submit', (e) => {
+    const form = e.target.closest('[data-login]'); if (!form) return;
+    e.preventDefault();
+    localStorage.setItem('ft_token', form.elements.pw.value.trim());
+    const me = form.elements.me.value.trim();
+    me ? localStorage.setItem('ft_me', me) : localStorage.removeItem('ft_me');
+    reload();
+  });
 
   // 가족 초대 링크(?key=가족암호)로 한 번 열면 이 기기에 암호를 저장하고 주소창에서 지운다
   (function acceptInviteKey() {

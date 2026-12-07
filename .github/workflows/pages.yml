@@ -1,0 +1,51 @@
+# GitHub Pages 배포 — 저장소 변수 API_URL 을 js/config.js 에 넣어서 배포한다.
+# 설정: Settings → Secrets and variables → Actions → Variables → New repository variable
+#       Name: API_URL / Value: https://script.google.com/macros/s/…/exec
+#       Settings → Pages → Build and deployment → Source: GitHub Actions
+name: Deploy Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inject API_URL into js/config.js
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          if [ -n "$API_URL" ]; then
+            if ! echo "$API_URL" | grep -Eq '^https://script\.google(usercontent)?\.com/[A-Za-z0-9/_.?=&-]+$'; then
+              echo "::error::API_URL 이 Apps Script 웹 앱 URL 형식이 아니에요"; exit 1
+            fi
+            sed -i "s|API_URL: ''|API_URL: '${API_URL}'|" js/config.js
+            echo "API_URL 주입 완료"
+          else
+            echo "::warning::API_URL 변수가 없어 데모 모드로 배포돼요"
+          fi
+          # 캐시 무효화를 위해 정적 파일에 버전 쿼리 추가
+          sed -i -E "s#(src|href)=\"(js|css)/([a-z-]+)\.(js|css)\"#\1=\"\2/\3.\4?v=${GITHUB_SHA::7}\"#g" index.html
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4

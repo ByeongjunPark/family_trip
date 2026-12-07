@@ -21,9 +21,15 @@ const SCHEMA = {
   budget:         ['id', 'trip_id', 'date', 'category', 'item', 'amount', 'currency', 'paid_by', 'split_with', 'is_settled', 'notes'],
   checklist:      ['id', 'trip_id', 'item', 'category', 'assignee', 'quantity', 'is_packed', 'notes'],
   memories:       ['id', 'trip_id', 'date', 'title', 'content', 'photo_url', 'author', 'mood', 'created_at'],
+  photos:         ['id', 'trip_id', 'day', 'date', 'file_id', 'url', 'caption', 'uploaded_by', 'created_at'],
 };
-const TRIP_CHILD_SHEETS = ['schedule', 'accommodations', 'budget', 'checklist', 'memories'];
-const PREFIX = { trips: 'trip', members: 'mem', schedule: 'sch', accommodations: 'acc', budget: 'bud', checklist: 'chk', memories: 'memo' };
+const TRIP_CHILD_SHEETS = ['schedule', 'accommodations', 'budget', 'checklist', 'memories', 'photos'];
+const PREFIX = { trips: 'trip', members: 'mem', schedule: 'sch', accommodations: 'acc', budget: 'bud', checklist: 'chk', memories: 'memo', photos: 'pho' };
+
+// 사진이 저장될 구글 드라이브 폴더 ('가족여행'). 그 아래에 [여행명]/[N일차 (날짜)] 폴더가 자동 생성된다.
+const PHOTO_ROOT_FOLDER_ID = '1nV5H2jF-MnVIluRl_PjvlPzjxL5w--XI';
+// 가족 비밀번호는 'settings' 탭의 password 행에 적는다 (비워두면 누구나 접근). 이 탭은 웹으로 내보내지 않는다.
+const SETTINGS_SHEET = 'settings';
 
 const DATE_COLS = ['date', 'start_date', 'end_date', 'birth_date'];
 const TIME_COLS = ['start_time', 'end_time'];
@@ -45,6 +51,7 @@ function doGet(e) {
     if (action === 'ping') return json_({ ok: true, schema_version: SCHEMA_VERSION });
     if (action === 'all') return json_({ ok: true, schema_version: SCHEMA_VERSION, data: readAll_() });
     if (action === 'list') return json_({ ok: true, data: readSheet_(sheetName_(p.sheet)) });
+    if (action === 'photo') return json_({ ok: true, data: photoData_(p.file_id) });
     throw new Error('unknown action: ' + action);
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err) });
@@ -63,7 +70,10 @@ function doPost(e) {
       switch (body.action) {
         case 'create':     return json_({ ok: true, row: createRow_(sheet, body.row || {}) });
         case 'update':     return json_({ ok: true, row: updateRow_(sheet, body.row || {}) });
-        case 'delete':     deleteRows_(sheet, [body.id]); return json_({ ok: true });
+        case 'delete':
+          if (sheet === 'photos') trashPhotoFiles_([body.id]);
+          deleteRows_(sheet, [body.id]); return json_({ ok: true });
+        case 'uploadPhoto': return json_({ ok: true, row: uploadPhoto_(body) });
         case 'deleteTrip': return json_({ ok: true, removed: deleteTrip_(body.id) });
         default: throw new Error('unknown action: ' + body.action);
       }
@@ -80,8 +90,37 @@ function json_(obj) {
 }
 
 function checkToken_(token) {
-  const expected = PropertiesService.getScriptProperties().getProperty('ACCESS_TOKEN');
+  const expected = expectedPassword_();
   if (expected && String(token || '') !== expected) throw new Error('unauthorized');
+}
+
+/** settings 탭의 password → 없으면 스크립트 속성 ACCESS_TOKEN. 1분 캐시 (비번 변경은 최대 1분 뒤 반영) */
+function expectedPassword_() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('family_pw');
+  if (cached !== null) return cached;
+  let pw = '';
+  const sh = ss_().getSheetByName(SETTINGS_SHEET);
+  if (sh && sh.getLastRow() >= 2) {
+    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+      if (String(r[0]).trim() === 'password') pw = String(r[1]).trim();
+    });
+  }
+  if (!pw) pw = PropertiesService.getScriptProperties().getProperty('ACCESS_TOKEN') || '';
+  cache.put('family_pw', pw, 60);
+  return pw;
+}
+
+function ensureSettings_(ss) {
+  let sh = ss.getSheetByName(SETTINGS_SHEET);
+  if (!sh) sh = ss.insertSheet(SETTINGS_SHEET);
+  if (sh.getLastRow() < 1) sh.getRange(1, 1, 1, 3).setValues([['key', 'value', 'notes']]).setFontWeight('bold').setBackground('#F6E7D3');
+  const keys = sh.getLastRow() >= 2 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
+  if (keys.indexOf('password') === -1) {
+    sh.appendRow(['password', '', '가족 비밀번호. 비워두면 누구나 접근 가능. 바꾸면 1분 안에 반영되고 모든 기기에서 다시 로그인해야 함']);
+  }
+  sh.getRange('B:B').setNumberFormat('@');
+  sh.setFrozenRows(1);
 }
 
 function sheetName_(name) {
@@ -95,6 +134,8 @@ function sheetName_(name) {
 function setup() {
   const ss = ss_();
   Object.keys(SCHEMA).forEach(function (name) { ensureSheet_(ss, name); });
+  ensureSettings_(ss);
+  DriveApp.getFolderById(PHOTO_ROOT_FOLDER_ID); // 드라이브 권한 승인 + 폴더 접근 확인
 
   // v1 → v2 : trip_id 가 비어있는 기존 행을 기본 여행(후쿠오카)으로 연결
   let orphan = 0;
@@ -375,9 +416,52 @@ function deleteRows_(name, ids) {
   return n;
 }
 
+/* ───────────────────────── Photos (Google Drive) ───────────────────────── */
+
+function childFolder_(parent, name) {
+  const it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+
+/** body: { trip_id, day, date, filename, mime, data(base64), caption, uploaded_by } */
+function uploadPhoto_(body) {
+  if (!body.trip_id || !body.data) throw new Error('trip_id 와 data 가 필요해요');
+  const trip = readSheet_('trips').filter(function (t) { return t.id === body.trip_id; })[0];
+  if (!trip) throw new Error('여행을 찾을 수 없어요');
+  const root = DriveApp.getFolderById(PHOTO_ROOT_FOLDER_ID);
+  const tripFolder = childFolder_(root, ((trip.start_date || '').slice(0, 7) + ' ' + trip.title).trim());
+  const day = Number(body.day) || '';
+  const dayFolder = childFolder_(tripFolder, day ? (day + '일차' + (body.date ? ' (' + body.date + ')' : '')) : '날짜 미정');
+  const mime = /^image\//.test(body.mime || '') ? body.mime : 'image/jpeg';
+  const blob = Utilities.newBlob(Utilities.base64Decode(body.data), mime, body.filename || ('photo-' + Date.now() + '.jpg'));
+  const file = dayFolder.createFile(blob);
+  if (body.caption) file.setDescription(String(body.caption));
+  try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* 조직 정책상 불가 → 웹은 action=photo 로 표시 */ }
+  return createRow_('photos', {
+    trip_id: body.trip_id, day: day, date: body.date || '', file_id: file.getId(), url: file.getUrl(),
+    caption: body.caption || '', uploaded_by: body.uploaded_by || '',
+  });
+}
+
+/** 링크 공유가 막힌 경우를 위한 사진 전달 (base64) */
+function photoData_(fileId) {
+  const ok = readSheet_('photos').some(function (p) { return p.file_id === fileId; });
+  if (!ok) throw new Error('not found');
+  const blob = DriveApp.getFileById(fileId).getBlob();
+  return { mime: blob.getContentType(), base64: Utilities.base64Encode(blob.getBytes()) };
+}
+
+function trashPhotoFiles_(rowIds) {
+  readSheet_('photos').forEach(function (p) {
+    if (rowIds.indexOf(p.id) === -1 || !p.file_id) return;
+    try { DriveApp.getFileById(p.file_id).setTrashed(true); } catch (e) { /* 이미 없음 */ }
+  });
+}
+
 function deleteTrip_(tripId) {
   const ss = ss_();
   let removed = 0;
+  trashPhotoFiles_(readSheet_('photos').filter(function (p) { return p.trip_id === tripId; }).map(function (p) { return p.id; }));
   TRIP_CHILD_SHEETS.forEach(function (name) {
     const sh = ss.getSheetByName(name);
     const last = sh.getLastRow();

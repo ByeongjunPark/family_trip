@@ -1,7 +1,7 @@
 // 데이터 계층: Apps Script 웹 앱(라이브) 또는 localStorage(데모)
 window.FT_API = (function () {
-  const SHEETS = ['trips', 'members', 'schedule', 'accommodations', 'budget', 'checklist', 'memories'];
-  const PREFIX = { trips: 'trip', members: 'mem', schedule: 'sch', accommodations: 'acc', budget: 'bud', checklist: 'chk', memories: 'memo' };
+  const SHEETS = ['trips', 'members', 'schedule', 'accommodations', 'budget', 'checklist', 'memories', 'photos'];
+  const PREFIX = { trips: 'trip', members: 'mem', schedule: 'sch', accommodations: 'acc', budget: 'bud', checklist: 'chk', memories: 'memo', photos: 'pho' };
   const BOOL = ['is_settled', 'is_packed'];
   const NUM = ['day', 'price', 'amount', 'quantity', 'lat', 'lng'];
   const DEMO_KEY = 'ft_demo_data_v3';
@@ -83,6 +83,20 @@ window.FT_API = (function () {
     async remove(sheet, id) {
       if (!isLive()) { const db = demoLoad(); db[sheet] = (db[sheet] || []).filter((r) => r.id !== id); demoSave(db); return; }
       await post({ action: 'delete', sheet, id });
+    },
+    async ping() {
+      if (!isLive()) return true;
+      await getJSON({ action: 'ping' });
+      return true;
+    },
+    /** payload: { trip_id, day, date, filename, mime, data(base64), caption, uploaded_by } */
+    async uploadPhoto(payload) {
+      if (!isLive()) throw new Error('사진 올리기는 구글시트에 연결된 뒤에 쓸 수 있어요');
+      return (await post({ action: 'uploadPhoto', ...payload })).row;
+    },
+    async photoData(fileId) {
+      const body = await getJSON({ action: 'photo', file_id: fileId });
+      return `data:${body.data.mime};base64,${body.data.base64}`;
     },
     async removeTrip(id) {
       if (!isLive()) {
