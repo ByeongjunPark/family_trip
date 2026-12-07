@@ -412,7 +412,7 @@ const SEED = (function () {
   add('단우', '개인', ['기저귀', '천기저귀', '기저귀 매트', '엉덩이 클랜저', '물티슈', '티슈', '로션', '바디워시', '칫솔치약', '손 소독제', '체온계', '젖병세제', '물병', '물', '배스킨 숟가락', '일회용 포크', '과자', '요거트', '배도라지즙', '소습', '책', '장난감', '비닐봉투']);
   add('단우', '공통', ['유모차', '유모차 휠 커버', '힙시트']);
   add('공용', '서류/현금', ['여권']);
-  add('공용', '공통', ['상비약(두통, 열, 감기)', '핫팩', '접이식 우산']);
+  add('공용', '공통', ['상비약(두통, 열, 감기)', '멀미약', '핫팩', '접이식 우산']);
   add('공용', '전자기기', ['휴대폰 충전기', '110v 변환 플러그', '멀티탭']);
 
   const HOTEL = '3-chōme-5-2 Minoshima, Hakata Ward, Fukuoka 812-0017';
@@ -429,17 +429,26 @@ const SEED = (function () {
       { id: 'sch-03', trip_id: T, day: 1, date: '2027-01-12', start_time: '10:00', end_time: '10:55', title: '비행기 출발 (BX505)', category: '이동', location_name: '김해국제공항 → 후쿠오카공항', map_url: '', notes: '항공편 BX505 · 예약번호 KC5C6I', status: '확정' },
       { id: 'sch-04', trip_id: T, day: 1, date: '2027-01-12', start_time: '10:55', end_time: '', title: '후쿠오카 도착', category: '이동', location_name: '후쿠오카공항', map_url: '', notes: '', status: '확정' },
       { id: 'sch-05', trip_id: T, day: 1, date: '2027-01-12', start_time: '12:00', end_time: '', title: '[1안] 숙소 체크인 후 근처 맛집에서 점심', category: '식사', location_name: '숙소 근처', map_url: '', notes: HOTEL, status: '예비' },
-      { id: 'sch-06', trip_id: T, day: 1, date: '2027-01-12', start_time: '12:00', end_time: '', title: '[2안] 하카타역 장어덮밥 먹고 체크인', category: '식사', location_name: '규토우나기 토미치', map_url: '', notes: '하카타역에서 식사 후 숙소 체크인', status: '예비' },
+      { id: 'sch-06', trip_id: T, day: 1, date: '2027-01-12', start_time: '12:00', end_time: '', title: '[2안] 하카타역에서 점심 먹고 체크인', category: '식사', location_name: '규토우나기 토미치', map_url: '', notes: '1. 장어덮밥집 규토우나기 토미치\n2. 한국관 (와규)\n하카타역에서 식사 후 숙소 체크인', status: '예비' },
+      { id: 'sch-11', trip_id: T, day: 1, date: '2027-01-12', start_time: '16:00', end_time: '', title: '근처 마트에서 간식 사두기', category: '쇼핑', location_name: 'MrMax 미노시마점', map_url: '', notes: '미스터맥스 미노시마점', status: '확정' },
       { id: 'sch-07', trip_id: T, day: 1, date: '2027-01-12', start_time: '18:00', end_time: '', title: '저녁: 모츠나베', category: '식사', location_name: '오오이시 스미요시점', map_url: '', notes: '', status: '확정' },
-      { id: 'sch-08', trip_id: T, day: 3, date: '2027-01-14', start_time: '08:00', end_time: '', title: '하카타역 렌트카 픽업', category: '이동', location_name: '하카타역', map_url: '', notes: '렌트카 업체에서 차 빌려오기', status: '확정' },
-      { id: 'sch-09', trip_id: T, day: 3, date: '2027-01-14', start_time: '10:00', end_time: '', title: '아프리칸 사파리', category: '관광', location_name: '규슈 아프리칸 사파리', map_url: '', notes: '입장료: 성인 2,600엔', status: '확정' },
+      { id: 'sch-12', trip_id: T, day: 1, date: '2027-01-12', start_time: '21:00', end_time: '', title: '야식: 몬자야끼', category: '식사', location_name: 'Shitamachiya', map_url: 'https://maps.app.goo.gl/hy1CkTt8VXgnF9ms6', notes: '', status: '예비' },
+      { id: 'sch-13', trip_id: T, day: 2, date: '2027-01-13', start_time: '', end_time: '', title: '사파리 당일 먹을거 미리 사두기', category: '쇼핑', location_name: '', map_url: '', notes: '내일 사파리 가는 차 안에서 먹을 아침/간식', status: '확정' },
+      { id: 'sch-08', trip_id: T, day: 3, date: '2027-01-14', start_time: '08:00', end_time: '', title: '하카타역 렌트카 픽업', category: '이동', location_name: '하카타역', map_url: '', notes: '렌트카 업체에서 차 빌려오기\n가는 동안 차 안에서 아침 먹기', status: '확정' },
+      { id: 'sch-09', trip_id: T, day: 3, date: '2027-01-14', start_time: '10:00', end_time: '', title: '아프리칸 사파리', category: '관광', location_name: '규슈 아프리칸 사파리', map_url: '', notes: '입장료: 성인 2,600엔\n차량 입장하며 동시에 티켓팅\n정글버스도 이때 예약 (1인 1,500엔)', status: '확정' },
+      { id: 'sch-14', trip_id: T, day: 4, date: '2027-01-15', start_time: '09:00', end_time: '', title: '후쿠오카 공항으로 출발', category: '이동', location_name: '후쿠오카공항', map_url: '', notes: '', status: '확정' },
+      { id: 'sch-15', trip_id: T, day: 4, date: '2027-01-15', start_time: '11:55', end_time: '13:00', title: '귀국 비행', category: '이동', location_name: '후쿠오카공항 → 김해국제공항', map_url: '', notes: '', status: '확정' },
       { id: 'sch-10', trip_id: T, day: '', date: '', start_time: '', end_time: '', title: '쇼핑: 단톤', category: '쇼핑', location_name: '단톤', map_url: '', notes: '일정 미정', status: '예비' },
+      { id: 'sch-16', trip_id: T, day: '', date: '', start_time: '', end_time: '', title: '쇼핑: 칼디', category: '쇼핑', location_name: '칼디', map_url: '', notes: '포션 커피', status: '예비' },
+      { id: 'sch-17', trip_id: T, day: '', date: '', start_time: '', end_time: '', title: '쇼핑: 단우 옷', category: '쇼핑', location_name: '', map_url: '', notes: '', status: '예비' },
+      { id: 'sch-18', trip_id: T, day: '', date: '', start_time: '', end_time: '', title: '쇼핑: 아가짱 혼포', category: '쇼핑', location_name: '아가짱 혼포', map_url: '', notes: '빨대 세정제', status: '예비' },
     ],
     accommodations: [
       { id: 'acc-01', trip_id: T, day: 1, name: '하카타 숙소', check_in: '2027-01-12 15:00', check_out: '2027-01-15 11:00', address: HOTEL, map_url: '', confirmation_code: '', price: '', currency: 'JPY', paid_by: '', notes: '체크인/아웃 시각과 숙소명은 예약 확인 후 수정' },
     ],
     budget: [
       { id: 'bud-01', trip_id: T, date: '2027-01-14', category: '입장료', item: '아프리칸 사파리 (성인 2)', amount: 5200, currency: 'JPY', paid_by: '', split_with: '전체', is_settled: false, notes: '예상 금액' },
+      { id: 'bud-02', trip_id: T, date: '2027-01-14', category: '입장료', item: '사파리 정글버스 (1인 1,500엔 × 2)', amount: 3000, currency: 'JPY', paid_by: '', split_with: '전체', is_settled: false, notes: '예상 금액 · 인원 확인' },
     ],
     checklist: checklist,
     memories: [],
@@ -452,6 +461,7 @@ const SEED = (function () {
     'sch-02': [35.1795, 128.9382], 'sch-03': [35.1795, 128.9382], 'sch-04': [33.5853, 130.4508],
     'sch-05': [33.5836, 130.4136], 'sch-06': [33.5902, 130.4206], 'sch-07': [33.5855, 130.4085],
     'sch-08': [33.5897, 130.4207], 'sch-09': [33.4437, 131.4044], 'acc-01': [33.5836, 130.4136],
+    'sch-14': [33.5853, 130.4508], 'sch-15': [33.5853, 130.4508],
   };
   SEED.schedule.concat(SEED.accommodations).forEach(function (r) {
     const g = GEO[r.id];
