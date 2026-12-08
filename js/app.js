@@ -439,7 +439,7 @@
         const stay = isStay();
         $$('[data-stay-only]', form).forEach((el) => { el.hidden = !stay; });
         fields.forEach((f) => {
-          const el = form.elements[f.k]; if (!el || !el.closest) return;
+          const el = form.elements.namedItem(f.k); if (!el || !el.closest) return;
           const lbl = $('.lbl', el.closest('.field') || form);
           if (f.stayLabel && lbl) lbl.textContent = stay ? f.stayLabel : f.label;
           if (f.stayPh) el.placeholder = stay ? f.stayPh : (f.ph || '');
