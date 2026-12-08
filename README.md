@@ -4,8 +4,8 @@
 Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. 빌드 과정이 없는 정적 사이트(HTML/CSS/JS)입니다.
 
 - **여행 앨범**: 연도별 폴라로이드 타임라인, 다가오는 여행 D-day, 다녀온 곳 지도
-- **여행별 탭**: 일정 · 🗺️ 지도(날짜별 동선 + 실시간 내 위치 + 길찾기) · 숙소 · 경비/정산 · 준비물 · 추억
-- **가족**: 구성원 등록 (결제자·담당자·작성자 선택에 쓰임)
+- **여행별 탭**: 일정 · 🗺️ 지도(날짜별 동선 + 실시간 내 위치 + 길찾기) · 숙소 · 경비 · 준비물 (일정이 중심: 일정의 비용 → 경비, 분류 "숙박" → 숙소 자동 연동) · 추억
+- **가족**: 구성원 등록 (준비물 담당자·추억 작성자 선택에 쓰임)
 
 ---
 
@@ -79,16 +79,18 @@ Google Sheets를 데이터베이스로, Apps Script를 API로 사용합니다. �
 |---|---|
 | `trips` 🆕 | id, title, destination, country, start_date, end_date, travelers, cover_emoji, cover_image_url, summary, created_at |
 | `members` 🆕 | id, name, role, emoji, color, birth_date, notes |
-| `schedule` | id, **trip_id**, day, date, start_time, end_time, title, category, location_name, map_url, notes, status, **lat, lng** |
-| `accommodations` | id, **trip_id**, day, name, check_in, check_out, address, map_url, confirmation_code, price, **currency**, paid_by, notes, **lat, lng** |
-| `budget` | id, **trip_id**, date, category, item, amount, currency, paid_by, split_with, is_settled, notes |
+| `schedule` | id, **trip_id**, day, date, start_time, end_time, title, category, location_name, map_url, notes, status, **lat, lng**, **cost, currency, check_out_date** (v3) |
+| `accommodations` | id, **trip_id**, day, name, check_in, check_out, address, map_url, confirmation_code, price, **currency**, notes, **lat, lng**, **schedule_id** (v3) |
+| `budget` | id, **trip_id**, date, category, item, amount, currency, notes, **schedule_id** (v3) |
 | `checklist` | id, **trip_id**, item, category, assignee, quantity, is_packed, notes |
 | `memories` 🆕 | id, trip_id, date, title, content, photo_url, author, mood, created_at |
 | `photos` 🆕 | id, trip_id, day, date, file_id, url, caption, uploaded_by, created_at |
 | `settings` 🆕 | key, value, notes (`password` 행 = 가족 비밀번호, 웹에 노출 안 됨) |
 
 - 날짜 `YYYY-MM-DD`, 시각 `HH:MM`, 일시 `YYYY-MM-DD HH:MM`, 불리언 `TRUE`/`FALSE`
-- 일정 분류: 이동 · 식사 · 관광 · 휴식 · 쇼핑 · 기타 / 상태: 확정 · 예비 · 취소
+- 일정 분류: 이동 · 식사 · 관광 · 숙박 · 휴식 · 쇼핑 · 기타 / 상태: 확정 · 예비 · 취소
+- **일정 중심 연동 (v3)**: 확정 일정의 `cost` → `budget` 한 줄(분류 자동: 식사→식비, 이동→교통, 관광→입장료, 숙박→숙박, 쇼핑→쇼핑), 분류 `숙박` → `accommodations` 한 줄. 연결은 `schedule_id`. 일정을 고치거나 지우면 Apps Script가 연결된 행을 같이 고치고 지웁니다. 예비·취소 일정은 연동하지 않습니다.
+- v2의 paid_by · split_with · is_settled 컬럼은 더 이상 쓰지 않습니다 (시트에 남아 있어도 무방)
 - 사진(`cover_image_url`, `photo_url`)은 구글 드라이브 공유 링크도 됩니다. 단, "링크가 있는 모든 사용자"로 공유해야 보입니다.
 
 ### API (Apps Script 웹 앱)

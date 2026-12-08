@@ -3,7 +3,7 @@ window.FT_API = (function () {
   const SHEETS = ['trips', 'members', 'schedule', 'accommodations', 'budget', 'checklist', 'memories', 'photos'];
   const PREFIX = { trips: 'trip', members: 'mem', schedule: 'sch', accommodations: 'acc', budget: 'bud', checklist: 'chk', memories: 'memo', photos: 'pho' };
   const BOOL = ['is_settled', 'is_packed'];
-  const NUM = ['day', 'price', 'amount', 'quantity', 'lat', 'lng'];
+  const NUM = ['day', 'price', 'amount', 'quantity', 'lat', 'lng', 'cost'];
 
   const url = () => (localStorage.getItem('ft_api_url') || window.FT_CONFIG.API_URL || '').trim();
   const token = () => localStorage.getItem('ft_token') || '';

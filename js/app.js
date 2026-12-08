@@ -31,6 +31,8 @@
     const num = Number(n).toLocaleString('ko-KR', { maximumFractionDigits: 2 });
     return ['USD', 'EUR', 'TWD'].includes(cur) ? `${CUR[cur]}${num}` : `${num}${CUR[cur] || ' ' + cur}`;
   };
+  const COUNTRY_CUR = { '한국': 'KRW', '대한민국': 'KRW', '일본': 'JPY', '미국': 'USD', '중국': 'CNY', '대만': 'TWD', '태국': 'THB', '베트남': 'VND', '프랑스': 'EUR', '이탈리아': 'EUR', '스페인': 'EUR', '독일': 'EUR' };
+  const tripCurrency = (t) => (t && COUNTRY_CUR[String(t.country || '').trim()]) || 'KRW';
   const splitNames = (s) => String(s || '').split(/[,·/]/).map((x) => x.trim()).filter(Boolean);
 
   function tripPhase(t) {
@@ -100,13 +102,25 @@
         }
       }
       toast(isNew ? '추가했어요 ✨' : '저장했어요');
+      // 일정은 숙소·경비와 연동되므로 서버가 맞춘 결과를 조용히 다시 불러온다
+      if (sheet === 'schedule') {
+        await refreshQuiet();
+        const s = byId('schedule', row.id);
+        if (s && ((s.cost !== '' && s.cost !== undefined) || s.category === '숙박')) toast('저장했어요 · 숙소/경비에도 반영됐어요 🔗');
+      }
     } catch (e) { DB[sheet] = prev; render(); toast('저장 실패: ' + e.message, 'error'); }
   }
 
+  async function refreshQuiet() {
+    try { DB = await API.loadAll(); render(); } catch (e) { /* 다음 새로고침 때 반영 */ }
+  }
+
   async function deleteRow(sheet, id) {
-    const prev = JSON.parse(JSON.stringify(DB[sheet]));
-    DB[sheet] = DB[sheet].filter((r) => r.id !== id); render();
-    try { await API.remove(sheet, id); toast('삭제했어요'); } catch (e) { DB[sheet] = prev; render(); toast('삭제 실패: ' + e.message, 'error'); }
+    const snapshot = JSON.parse(JSON.stringify(DB));
+    DB[sheet] = DB[sheet].filter((r) => r.id !== id);
+    if (sheet === 'schedule') ['budget', 'accommodations'].forEach((k) => { DB[k] = DB[k].filter((r) => r.schedule_id !== id); });
+    render();
+    try { await API.remove(sheet, id); toast('삭제했어요'); } catch (e) { DB = snapshot; render(); toast('삭제 실패: ' + e.message, 'error'); }
   }
 
   async function deleteTrip(id) {
@@ -118,7 +132,7 @@
 
   /* ───────── form definitions ───────── */
   const CAT = {
-    schedule: ['이동', '식사', '관광', '휴식', '쇼핑', '기타'],
+    schedule: ['이동', '식사', '관광', '숙박', '휴식', '쇼핑', '기타'],
     budget: ['숙박', '식비', '교통', '입장료', '쇼핑', '기타'],
     checklist: ['공통', '의류', '전자기기', '서류/현금', '개인'],
   };
@@ -153,20 +167,29 @@
       { k: 'birth_date', label: '생일', type: 'date' },
       { k: 'notes', label: '메모', type: 'textarea', rows: 2, ph: '예: 갑각류 알레르기, 멀미 잘함' },
     ],
+    // stay: 분류가 '숙박'일 때만 보임 / stayLabel·stayPh: 숙박일 때 바뀌는 이름·예시
     schedule: () => [
-      { k: 'title', label: '무엇을 하나요?', req: true, ph: '예: 저녁 모츠나베, 아프리칸 사파리, 공항으로 출발' },
+      { k: 'title', label: '무엇을 하나요?', req: true, ph: '예: 저녁 모츠나베, 아프리칸 사파리, 공항으로 출발', stayPh: '예: 호텔 닛코 체크인 (비워도 돼요)' },
+      { k: 'category', label: '분류', type: 'select', options: CAT.schedule, half: true, hint: '"숙박"을 고르면 숙소 탭에 자동으로 들어가요' },
+      { k: 'status', label: '상태', type: 'select', options: ['확정', '예비', '취소'], half: true, hint: '플랜B는 "예비" (숙소·경비엔 안 들어가요)' },
       { k: 'day', label: '며칠째', type: 'number', half: true, ph: '예: 1', hint: '1일차면 1. 날짜는 자동으로 채워져요' },
-      { k: 'date', label: '날짜 (선택)', type: 'date', half: true },
-      { k: 'start_time', label: '시작 시간', type: 'time', half: true },
-      { k: 'end_time', label: '끝나는 시간 (선택)', type: 'time', half: true },
-      { k: 'category', label: '분류', type: 'select', options: CAT.schedule, half: true },
-      { k: 'status', label: '상태', type: 'select', options: ['확정', '예비', '취소'], half: true, hint: '고민 중인 플랜B는 "예비"' },
-      { k: 'location_name', label: '어디서?', ph: '예: 하카타역, 모츠나베 오오이시' },
+      { k: 'date', label: '날짜 (선택)', stayLabel: '체크인 날짜', type: 'date', half: true },
+      { k: 'check_out_date', label: '체크아웃 날짜', type: 'date', stay: true, hint: '몇 박인지 일정표·숙소 탭에 표시돼요' },
+      { k: 'start_time', label: '시작 시간', stayLabel: '체크인 시간', type: 'time', half: true },
+      { k: 'end_time', label: '끝나는 시간 (선택)', stayLabel: '체크아웃 시간', type: 'time', half: true },
+      { k: 'location_name', label: '어디서?', stayLabel: '숙소 이름', ph: '예: 하카타역, 모츠나베 오오이시', stayPh: '예: 호텔 닛코 후쿠오카' },
       ...GEO_FIELDS,
       { k: 'map_url', label: '구글맵 링크 (선택)', type: 'url', ph: '구글맵 앱 → 공유 → 링크 복사 → 붙여넣기', hint: '검색이 잘 안 될 땐 이게 제일 정확해요' },
+      { k: 'cost', label: '비용 (선택)', stayLabel: '숙박비 (선택)', type: 'number', half: true, ph: '예: 3200', stayPh: '예: 45000', hint: '적으면 경비 탭에 자동으로 들어가요' },
+      { k: 'currency', label: '통화', type: 'select', options: CURRENCIES, half: true, hint: '일본이면 JPY' },
       { k: 'notes', label: '메모', type: 'textarea', rows: 3, ph: '예: 예약번호 KC5C6I / 입장료 성인 2,600엔 / 유모차 맡기기' },
     ],
-    accommodations: () => [
+    // 일정과 연결된 숙소는 일정에 없는 정보(예약번호·주소·메모)만 여기서 적는다
+    accommodations: (row = {}) => (row.schedule_id ? [
+      { k: 'confirmation_code', label: '예약 번호', ph: '예: 1234567890', hint: '숙소 카드에서 누르면 바로 복사돼요' },
+      { k: 'address', label: '주소 (선택)', ph: '예: 2-18-25 Hakata Ekimae, Fukuoka' },
+      { k: 'notes', label: '메모', type: 'textarea', rows: 3, ph: '예: 아기 침대 요청함 / 조식 포함 / 주차 1박 1,500엔' },
+    ] : [
       { k: 'name', label: '숙소 이름', req: true, ph: '예: 호텔 닛코 후쿠오카' },
       { k: 'day', label: '며칠째부터', type: 'number', half: true, ph: '예: 1' },
       { k: 'confirmation_code', label: '예약 번호', half: true, ph: '예: 1234567890' },
@@ -177,18 +200,14 @@
       { k: 'map_url', label: '구글맵 링크 (선택)', type: 'url', ph: '구글맵 앱 → 공유 → 링크 복사 → 붙여넣기' },
       { k: 'price', label: '금액', type: 'number', half: true, ph: '예: 45000' },
       { k: 'currency', label: '통화', type: 'select', options: CURRENCIES, half: true },
-      { k: 'paid_by', label: '누가 결제했나요?', list: people(), ph: '예: 병준' },
       { k: 'notes', label: '메모', type: 'textarea', rows: 2, ph: '예: 아기 침대 요청함 / 조식 포함 / 주차 1박 1,500엔' },
-    ],
+    ]),
     budget: () => [
-      { k: 'item', label: '무엇에 썼나요?', req: true, ph: '예: 이치란 라멘 3인, 렌트카, 사파리 입장권' },
+      { k: 'item', label: '무엇에 썼나요?', req: true, ph: '예: 유심, 환전 수수료, 편의점 간식' },
       { k: 'amount', label: '금액', type: 'number', req: true, half: true, ph: '예: 3200' },
       { k: 'currency', label: '통화', type: 'select', options: CURRENCIES, half: true, hint: '일본이면 JPY' },
-      { k: 'date', label: '날짜', type: 'date', half: true },
+      { k: 'date', label: '날짜', type: 'date', half: true, hint: '날짜를 넣으면 그날 경비로 묶여요' },
       { k: 'category', label: '분류', type: 'select', options: CAT.budget, half: true },
-      { k: 'paid_by', label: '누가 냈나요?', list: people(), half: true, ph: '예: 은혜' },
-      { k: 'split_with', label: '누구 몫?', list: ['전체', '부모님', '본인', ...memberNames()], half: true, ph: '예: 전체' },
-      { k: 'is_settled', label: '정산 끝났어요', type: 'checkbox' },
       { k: 'notes', label: '메모', type: 'textarea', rows: 2, ph: '예: 카드 결제 / 현금 / 예상 금액' },
     ],
     checklist: () => [
@@ -211,17 +230,19 @@
   // 입력 화면 맨 위에 보이는 안내 (아내분/가족용)
   const FORM_TIPS = {
     trips: '여행 이름과 날짜만 넣어도 충분해요. 나머지는 나중에 채워도 돼요.',
-    members: '가족을 등록해 두면 결제자·담당자·작성자를 고를 때 이름이 바로 떠요.',
-    schedule: '"무엇을"과 "어디서"만 적으면 돼요. 장소 이름을 쓰면 지도 위치가 자동으로 찾아지고, 날짜별 동선에 그려져요.',
+    members: '가족을 등록해 두면 준비물 담당자·추억 작성자를 고를 때 이름이 바로 떠요.',
+    schedule: '"무엇을"과 "어디서"만 적으면 돼요. 비용을 적으면 경비 탭에, 분류를 "숙박"으로 고르면 숙소 탭에 자동으로 들어가요.',
     accommodations: '숙소 이름과 예약 번호, 체크인/아웃만 넣어도 돼요. 예약 번호는 숙소 카드에서 눌러서 복사할 수 있어요.',
-    budget: '돈을 쓸 때마다 "무엇에 / 얼마 / 누가 냈는지"만 적어두면 나중에 정산이 쉬워요.',
+    budget: '일정에 비용을 적은 건 이미 자동으로 들어와 있어요. 여기선 일정에 없는 지출(유심, 환전 수수료, 간식 등)만 적으면 돼요.',
     checklist: '챙길 것 하나당 한 줄씩. 가방에 넣으면 목록에서 동그라미를 톡 눌러 체크하면 돼요.',
     memories: '그날 있었던 일을 짧게 남겨요. 사진은 위의 "사진첩"에서 일차별로 올릴 수 있어요.',
   };
+  const STAY_TIP = '숙소 이름과 체크인·체크아웃 날짜만 넣으면 돼요. 숙소 탭과 일정표 "오늘 밤 숙소"에 자동으로 보이고, 숙박비를 적으면 경비에도 들어가요.';
   const SHEET_LABEL = { trips: '여행', members: '가족', schedule: '일정', accommodations: '숙소', budget: '지출', checklist: '준비물', memories: '추억' };
 
   /* ───────── modal & form ───────── */
   function openModal(html, onMount) {
+    if (modalCleanup) { try { modalCleanup(); } catch (e) { /* ignore */ } modalCleanup = null; }
     const root = $('#modal-root');
     root.innerHTML = `<div class="modal-backdrop" data-close><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
     root.classList.add('open');
@@ -274,7 +295,7 @@
           ${listId ? `<datalist id="${listId}">${f.list.map((o) => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}`;
       }
     }
-    return `<div class="field ${f.half ? 'half' : ''} ${f.adv ? 'adv' : ''}"><label for="${id}">${esc(f.label)}${f.req ? ' <b>*</b>' : ''}</label>${input}${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</div>`;
+    return `<div class="field ${f.half ? 'half' : ''} ${f.adv ? 'adv' : ''}" ${f.stay ? 'data-stay-only' : ''}><label for="${id}"><span class="lbl">${esc(f.label)}</span>${f.req ? ' <b>*</b>' : ''}</label>${input}${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</div>`;
   }
 
   /* ── 위치 찾기: 검색 → 후보 선택 → 미니 지도에서 핀 조정 / 구글맵 링크 / 현재 위치 ── */
@@ -377,14 +398,22 @@
   }
 
   function openForm(sheet, row, isNew) {
-    const fields = FIELDS[sheet]();
+    const fields = FIELDS[sheet](row);
+    const linkedSched = sheet === 'accommodations' && row.schedule_id ? byId('schedule', row.schedule_id) : null;
+    const tip = linkedSched
+      ? `<div class="form-tip link-tip"><span>🔗 일정 <b>"${esc(linkedSched.title)}"</b>과 연결된 숙소예요. 이름·날짜·위치·숙박비는 일정에서 바꾸면 여기도 같이 바뀌어요.</span>
+          <button type="button" class="btn ghost small" data-action="edit" data-sheet="schedule" data-id="${esc(linkedSched.id)}">🗓️ 일정에서 수정</button></div>`
+      : sheet === 'schedule' && row.category === '숙박' ? `<p class="form-tip">💡 ${esc(STAY_TIP)}</p>`
+      : FORM_TIPS[sheet] ? `<p class="form-tip">💡 ${esc(FORM_TIPS[sheet])}</p>` : '';
+    const label = sheet === 'schedule' && isNew && row.category === '숙박' ? '숙소' : SHEET_LABEL[sheet];
+    const title = linkedSched ? `${esc(row.name || '숙소')} 정보` : `${esc(label)} ${isNew ? '추가하기' : '수정하기'}`;
     const html = `
       <form class="form" novalidate>
-        <header class="modal-head"><h3>${esc(SHEET_LABEL[sheet])} ${isNew ? '추가하기' : '수정하기'}</h3><button type="button" class="icon-btn" data-close aria-label="닫기">✕</button></header>
-        ${FORM_TIPS[sheet] ? `<p class="form-tip">💡 ${esc(FORM_TIPS[sheet])}</p>` : ''}
+        <header class="modal-head"><h3>${title}</h3><button type="button" class="icon-btn" data-close aria-label="닫기">✕</button></header>
+        ${tip}
         <div class="form-grid">${fields.map((f) => fieldHtml(f, row[f.k])).join('')}</div>
         <footer class="modal-foot">
-          ${isNew ? '<span></span>' : `<button type="button" class="btn ghost danger" data-del>삭제</button>`}
+          ${isNew || linkedSched ? '<span></span>' : `<button type="button" class="btn ghost danger" data-del>삭제</button>`}
           <div><button type="button" class="btn ghost" data-close>취소</button> <button type="submit" class="btn primary">${isNew ? '추가' : '저장'}</button></div>
         </footer>
       </form>`;
@@ -402,13 +431,42 @@
         custom && custom.addEventListener('input', () => { $$('.swatch', box).forEach((x) => x.classList.remove('on')); hidden.value = custom.value.trim(); });
       });
       if ($('[data-place-map]', form)) mountPlacePicker(form, sheet, row);
+
+      // 일정: 분류가 '숙박'이면 체크아웃 칸을 보이고, 이름·예시를 숙소용으로 바꾼다
+      const isStay = () => sheet === 'schedule' && form.elements.category && form.elements.category.value === '숙박';
+      const applyMode = () => {
+        if (sheet !== 'schedule') return;
+        const stay = isStay();
+        $$('[data-stay-only]', form).forEach((el) => { el.hidden = !stay; });
+        fields.forEach((f) => {
+          const el = form.elements[f.k]; if (!el || !el.closest) return;
+          const lbl = $('.lbl', el.closest('.field') || form);
+          if (f.stayLabel && lbl) lbl.textContent = stay ? f.stayLabel : f.label;
+          if (f.stayPh) el.placeholder = stay ? f.stayPh : (f.ph || '');
+        });
+        const co = form.elements.check_out_date, d = form.elements.date;
+        if (stay && co && !co.value && d.value) co.value = addDays(d.value, 1);
+      };
+      if (sheet === 'schedule') {
+        form.elements.category.addEventListener('change', applyMode);
+        form.elements.date.addEventListener('change', () => {
+          const co = form.elements.check_out_date;
+          if (isStay() && form.elements.date.value && (!co.value || co.value <= form.elements.date.value)) co.value = addDays(form.elements.date.value, 1);
+        });
+        applyMode();
+      }
+
       const del = $('[data-del]', form);
       del && del.addEventListener('click', () => {
-        if (!confirm(`이 ${SHEET_LABEL[sheet]} 항목을 삭제할까요?`)) return;
+        const linkedNote = sheet === 'schedule' && (row.cost || row.category === '숙박') ? '\n연결된 숙소·경비 항목도 같이 지워져요.' : '';
+        if (!confirm(`이 ${SHEET_LABEL[sheet]} 항목을 삭제할까요?${linkedNote}`)) return;
         closeModal(); deleteRow(sheet, row.id);
       });
       form.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (isStay() && !form.elements.title.value.trim() && form.elements.location_name.value.trim()) {
+          form.elements.title.value = `${form.elements.location_name.value.trim()} 체크인`;
+        }
         const out = { ...row };
         for (const f of fields) {
           if (f.type === 'geobtn') continue;
@@ -427,6 +485,11 @@
         if (sheet === 'schedule' && !out.date && out.day) {
           const t = byId('trips', out.trip_id); if (t && t.start_date) out.date = addDays(t.start_date, Number(out.day) - 1);
         }
+        if (sheet === 'schedule') {
+          if (out.category !== '숙박') out.check_out_date = '';
+          else if (out.check_out_date && out.date && out.check_out_date <= out.date) { toast('체크아웃 날짜가 체크인 날짜보다 뒤여야 해요', 'error'); return; }
+          if (out.cost !== '' && !out.currency) out.currency = tripCurrency(byId('trips', out.trip_id));
+        }
         if (sheet === 'trips' && out.start_date && out.end_date && out.end_date < out.start_date) { toast('도착일이 출발일보다 빨라요', 'error'); return; }
         closeModal();
         saveRow(sheet, out, isNew);
@@ -438,13 +501,14 @@
   function newRow(sheet, preset = {}) {
     const base = { id: API.newId(sheet) };
     FIELDS[sheet]().forEach((f) => { base[f.k] = f.type === 'checkbox' ? false : ''; });
+    const cur = tripCurrency(byId('trips', preset.trip_id));
     const defaults = {
-      schedule: { status: '확정', category: '관광' },
-      budget: { currency: 'KRW', split_with: '전체', date: ymd(new Date()) },
+      schedule: { status: '확정', category: '관광', currency: cur },
+      budget: { currency: cur, date: ymd(new Date()) },
       checklist: { quantity: 1, category: '공통' },
       memories: { date: ymd(new Date()), created_at: '' },
       trips: { cover_emoji: '✈️', created_at: '' },
-      accommodations: { currency: 'KRW' },
+      accommodations: { currency: cur },
     }[sheet] || {};
     return { ...base, ...defaults, ...preset };
   }
@@ -656,16 +720,47 @@
             </div>
             ${list.length ? `<ol class="tl">${list.map((s) => `
               <li class="tl-item st-${esc(s.status || '확정')}" data-action="edit" data-sheet="schedule" data-id="${esc(s.id)}" tabindex="0">
-                <div class="tl-time">${esc(s.start_time || '—')}${s.end_time ? `<small>~${esc(s.end_time)}</small>` : ''}</div>
+                <div class="tl-time">${esc(s.start_time || '—')}${s.category === '숙박' ? '<small>체크인</small>' : s.end_time ? `<small>~${esc(s.end_time)}</small>` : ''}</div>
                 <div class="tl-dot cat-dot-${esc(s.category)}"></div>
                 <div class="tl-card">
                   <div class="tl-title"><span class="cat cat-${esc(s.category)}">${esc(s.category || '기타')}</span>${s.status && s.status !== '확정' ? `<span class="st st-${esc(s.status)}">${esc(s.status)}</span>` : ''}<strong>${esc(s.title)}</strong></div>
                   ${s.location_name ? `<a class="loc" href="${esc(mapLink(s.map_url, s.location_name))}" target="_blank" rel="noopener" data-stop>📍 ${esc(s.location_name)}</a>` : ''}
+                  ${schedMeta(s)}
                   ${s.notes ? `<p class="note">${esc(s.notes)}</p>` : ''}
                 </div>
               </li>`).join('')}</ol>` : '<p class="day-empty">아직 비어있는 하루예요. 여유롭게 쉬어가도 좋아요 ☕</p>'}
+            ${nightStay(t, date)}
           </div>`;
       }).join('') : emptyBox('🗓️', '여행 날짜를 정하고 일정을 추가해 보세요.')}`;
+  }
+
+  const nightsBetween = (a, b) => { const x = parseD(a), y = parseD(b); return x && y ? diffDays(x, y) : 0; };
+  const linkedOk = (s) => !s.status || s.status === '확정';
+
+  // 일정 카드 아래: 비용 · 숙박 기간 (숙소/경비 연동 표시)
+  function schedMeta(s) {
+    const bits = [];
+    if (s.category === '숙박' && s.check_out_date) {
+      const n = nightsBetween(s.date, s.check_out_date);
+      bits.push(`<span class="tl-tag stay">🌙 ${n > 0 ? `${n}박 · ` : ''}${esc(fmtMD(s.check_out_date))} 체크아웃</span>`);
+    }
+    const hasCost = s.cost !== '' && s.cost !== undefined && s.cost !== null;
+    if (hasCost) bits.push(`<span class="tl-tag cost">💰 ${esc(fmtMoney(s.cost, s.currency))}</span>`);
+    if (linkedOk(s) && (hasCost || s.category === '숙박')) {
+      const where = s.category === '숙박' ? (hasCost ? '숙소·경비' : '숙소') : '경비';
+      bits.push(`<span class="tl-tag link">🔗 ${where}에 반영</span>`);
+    }
+    return bits.length ? `<div class="tl-meta">${bits.join('')}</div>` : '';
+  }
+
+  // 하루 끝: 그날 밤 묵는 숙소 (체크인 날짜 ≤ 이날 < 체크아웃 날짜)
+  function nightStay(t, date) {
+    if (!date) return '';
+    const stays = ofTrip('accommodations', t.id).filter((a) => {
+      const ci = String(a.check_in || '').slice(0, 10), co = String(a.check_out || '').slice(0, 10);
+      return ci && ci <= date && (co ? date < co : date === ci);
+    });
+    return stays.map((a) => `<a class="night-stay" href="#/trip/${encodeURIComponent(t.id)}/accommodations">🌙 오늘 밤 숙소 <b>${esc(a.name)}</b><span>→</span></a>`).join('');
   }
 
   /* 일정 → 일차 계산 + 정렬 (취소 제외) */
@@ -771,68 +866,95 @@
 
   function tabStay(t) {
     const items = ofTrip('accommodations', t.id).sort((a, b) => String(a.check_in).localeCompare(String(b.check_in)));
+    const preset = { category: '숙박', day: 1, date: t.start_date || '', check_out_date: t.end_date || '', start_time: '15:00', end_time: '11:00' };
     return `
-      <div class="section-head"><h2>숙소</h2>${addBtn('accommodations', t, '숙소 추가', { day: 1, currency: 'KRW' })}</div>
-      ${items.length ? `<div class="cards">${items.map((a) => `
+      <div class="section-head"><h2>숙소</h2>${addBtn('schedule', t, '숙소 추가', preset)}</div>
+      <p class="link-note">🔗 일정에서 분류를 <b>숙박</b>으로 고르면 여기에 자동으로 들어와요. 예약번호·주소는 숙소 카드를 눌러 적어주세요.</p>
+      ${items.length ? `<div class="cards">${items.map((a) => {
+        const linked = a.schedule_id && byId('schedule', a.schedule_id);
+        const n = nightsBetween(a.check_in, a.check_out);
+        const d = a.check_in && t.start_date ? nightsBetween(t.start_date, a.check_in) + 1 : Number(a.day) || 0;
+        const where = a.address || a.name;
+        return `
         <article class="card stay" data-action="edit" data-sheet="accommodations" data-id="${esc(a.id)}" tabindex="0">
-          <div class="stay-top"><span class="stay-icon">🏨</span><div><h3>${esc(a.name)}</h3>${a.day ? `<small>Day ${esc(a.day)}부터</small>` : ''}</div></div>
+          <div class="stay-top"><span class="stay-icon">🏨</span><div><h3>${esc(a.name)}</h3>
+            <small>${d > 0 ? `${d}일차부터` : ''}${n > 0 ? ` · ${n}박` : ''}${linked ? ' · <span class="linked">🔗 일정 연동</span>' : ''}</small></div></div>
           <div class="stay-times">
             <div><span>체크인</span><b>${esc(fmtDT(a.check_in) || '-')}</b></div>
             <div class="arrow">→</div>
             <div><span>체크아웃</span><b>${esc(fmtDT(a.check_out) || '-')}</b></div>
           </div>
-          ${a.address ? `<a class="loc" href="${esc(mapLink(a.map_url, a.address))}" target="_blank" rel="noopener" data-stop>📍 ${esc(a.address)}</a>` : ''}
+          ${where ? `<a class="loc" href="${esc(mapLink(a.map_url, where))}" target="_blank" rel="noopener" data-stop>📍 ${esc(where)}</a>` : ''}
           <dl class="kv">
-            ${a.confirmation_code ? `<div><dt>예약번호</dt><dd><button class="code" data-action="copy" data-text="${esc(a.confirmation_code)}" data-stop>${esc(a.confirmation_code)} 📋</button></dd></div>` : ''}
-            ${a.price !== '' ? `<div><dt>금액</dt><dd>${esc(fmtMoney(a.price, a.currency))}</dd></div>` : ''}
-            ${a.paid_by ? `<div><dt>결제</dt><dd>${chip(a.paid_by)}</dd></div>` : ''}
+            <div><dt>예약번호</dt><dd>${a.confirmation_code ? `<button class="code" data-action="copy" data-text="${esc(a.confirmation_code)}" data-stop>${esc(a.confirmation_code)} 📋</button>` : '<span class="muted">눌러서 입력</span>'}</dd></div>
+            ${a.price !== '' && a.price !== undefined ? `<div><dt>숙박비</dt><dd>${esc(fmtMoney(a.price, a.currency))}</dd></div>` : ''}
           </dl>
           ${a.notes ? `<p class="note">${esc(a.notes)}</p>` : ''}
-        </article>`).join('')}</div>` : emptyBox('🛏️', '머물 곳을 추가해 보세요.')}`;
+        </article>`;
+      }).join('')}</div>` : emptyBox('🛏️', '머물 곳을 추가해 보세요. 일정에서 "숙박"으로 적어도 여기 나타나요.')}`;
   }
 
+  // 통화별 합계 → "8,200엔 · 45,000원"
+  const sumByCur = (rows) => {
+    const o = {}; rows.forEach((b) => { const c = b.currency || 'KRW'; o[c] = (o[c] || 0) + (Number(b.amount) || 0); });
+    return o;
+  };
+  const moneyList = (o) => Object.entries(o).map(([c, n]) => esc(fmtMoney(n, c))).join(' · ');
+
   function tabBudget(t) {
-    const items = ofTrip('budget', t.id).sort((a, b) => String(a.date).localeCompare(String(b.date)));
-    const totals = {}; const byCat = {}; const byPayer = {};
+    const items = ofTrip('budget', t.id);
+    const totals = sumByCur(items); const byCat = {};
     items.forEach((b) => {
-      const c = b.currency || 'KRW'; const amt = Number(b.amount) || 0;
-      totals[c] = (totals[c] || 0) + amt;
-      (byCat[c] = byCat[c] || {})[b.category || '기타'] = (byCat[c][b.category || '기타'] || 0) + amt;
-      const p = b.paid_by || '미정'; (byPayer[p] = byPayer[p] || {})[c] = (byPayer[p][c] || 0) + amt;
+      const c = b.currency || 'KRW';
+      (byCat[c] = byCat[c] || {})[b.category || '기타'] = (byCat[c][b.category || '기타'] || 0) + (Number(b.amount) || 0);
     });
-    const unsettled = items.filter((b) => !b.is_settled);
     const curs = Object.keys(totals);
+    const linkedCount = items.filter((b) => b.schedule_id && byId('schedule', b.schedule_id)).length;
+    // 날짜별로 묶기 (날짜 없는 건 맨 뒤)
+    const groups = {};
+    items.forEach((b) => { (groups[b.date || ''] = groups[b.date || ''] || []).push(b); });
+    const dates = Object.keys(groups).sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
+    const timeOf = (b) => { const s = b.schedule_id && byId('schedule', b.schedule_id); return (s && s.start_time) || '99'; };
     return `
-      <div class="section-head"><h2>경비 & 정산</h2>${addBtn('budget', t, '지출 추가', { date: t.start_date || ymd(new Date()), currency: 'KRW' })}</div>
+      <div class="section-head"><h2>경비</h2>${addBtn('budget', t, '지출 추가', { date: tripPhase(t) === 'ongoing' ? ymd(new Date()) : (t.start_date || ymd(new Date())) })}</div>
+      <p class="link-note">🔗 일정에 <b>비용</b>을 적으면 날짜·분류별로 여기에 자동으로 쌓여요. 일정에 없는 지출(유심, 환전 수수료, 간식 등)만 <b>＋ 지출 추가</b>로 적으면 돼요.</p>
       ${items.length ? `
       <div class="budget-summary">
         <div class="card total-card">
-          <span class="label">총 지출</span>
+          <span class="label">총 경비</span>
           ${curs.map((c) => `<div class="total">${esc(fmtMoney(totals[c], c))}</div>`).join('')}
-          <span class="pill ${unsettled.length ? 'warn' : 'ok'}">${unsettled.length ? `정산 대기 ${unsettled.length}건` : '모두 정산 완료 🎉'}</span>
+          <span class="pill ok">${items.length}건${linkedCount ? ` · 일정에서 ${linkedCount}건` : ''}</span>
         </div>
         <div class="card">
           <span class="label">분류별</span>
           ${curs.map((c) => Object.entries(byCat[c]).sort((a, b) => b[1] - a[1]).map(([k, v]) => `
             <div class="cat-bar"><span class="cb-name">${esc(k)}</span><div class="bar"><i class="bcat-${esc(k)}" style="width:${Math.max(4, (v / totals[c]) * 100)}%"></i></div><b>${esc(fmtMoney(v, c))}</b></div>`).join('')).join('')}
         </div>
-        <div class="card">
-          <span class="label">결제자별</span>
-          ${Object.entries(byPayer).map(([p, v]) => `<div class="payer">${p === '미정' ? '<span class="person">🤔 미정</span>' : chip(p)}<b>${Object.entries(v).map(([c, n]) => esc(fmtMoney(n, c))).join(' · ')}</b></div>`).join('')}
-        </div>
       </div>
-      <div class="table-wrap"><table class="table">
-        <thead><tr><th>날짜</th><th>분류</th><th>내역</th><th class="num">금액</th><th>결제</th><th>정산</th></tr></thead>
-        <tbody>${items.map((b) => `
-          <tr data-action="edit" data-sheet="budget" data-id="${esc(b.id)}" tabindex="0">
-            <td>${esc(fmtDot(b.date).slice(5) || '-')}</td>
-            <td><span class="tag bcat-${esc(b.category)}">${esc(b.category || '기타')}</span></td>
-            <td><strong>${esc(b.item)}</strong>${b.split_with ? `<small class="muted"> · ${esc(b.split_with)}</small>` : ''}${b.notes ? `<div class="muted small">${esc(b.notes)}</div>` : ''}</td>
-            <td class="num">${esc(fmtMoney(b.amount, b.currency))}</td>
-            <td>${b.paid_by ? chip(b.paid_by) : '<span class="muted">-</span>'}</td>
-            <td><button class="toggle ${b.is_settled ? 'on' : ''}" data-action="toggle" data-sheet="budget" data-id="${esc(b.id)}" data-field="is_settled" data-stop aria-label="정산 완료 전환">${b.is_settled ? '완료' : '대기'}</button></td>
-          </tr>`).join('')}</tbody>
-      </table></div>` : emptyBox('🪙', '지출 내역을 기록해 보세요.')}`;
+      ${dates.map((date) => {
+        const d = date && t.start_date ? nightsBetween(t.start_date, date) + 1 : 0;
+        const inTrip = d > 0 && (tripNights(t) === null || d <= tripNights(t) + 1);
+        const list = groups[date].sort((a, b) => timeOf(a).localeCompare(timeOf(b)));
+        return `
+        <div class="bud-day">
+          <div class="bud-day-head">
+            <h3>${inTrip ? `<span class="day-no" style="color:${window.FT_MAP.dayColor(d)}">Day ${d}</span> ` : ''}${date ? esc(fmtMD(date)) : '날짜 미정'}${date && !inTrip ? ' <small class="muted">(여행 전·후)</small>' : ''}</h3>
+            <b>${moneyList(sumByCur(list))}</b>
+          </div>
+          <ul class="bud-list">${list.map((b) => {
+            const s = b.schedule_id && byId('schedule', b.schedule_id);
+            return `
+            <li ${s ? `data-action="edit" data-sheet="schedule" data-id="${esc(s.id)}"` : `data-action="edit" data-sheet="budget" data-id="${esc(b.id)}"`} tabindex="0">
+              <span class="tag bcat-${esc(b.category || '기타')}">${esc(b.category || '기타')}</span>
+              <div class="bud-main">
+                <strong>${esc(b.item)}</strong>
+                <small>${s ? `<span class="linked">🔗 일정${s.start_time ? ` ${esc(s.start_time)}` : ''}</span>` : ''}${b.notes ? `${s ? ' · ' : ''}${esc(b.notes)}` : ''}</small>
+              </div>
+              <b class="bud-amt">${esc(fmtMoney(b.amount, b.currency))}</b>
+            </li>`;
+          }).join('')}</ul>
+        </div>`;
+      }).join('')}` : emptyBox('🪙', '일정에 비용을 적거나, 여기서 지출을 직접 추가해 보세요.')}`;
   }
 
   function tabChecklist(t) {
@@ -1004,19 +1126,19 @@
         <div class="help-grid">
           ${card('✈️', '새 여행 만들기', '첫 화면의 <b>＋ 새 여행</b>을 누르고 여행 이름과 날짜만 넣으세요. 나머지는 천천히 채워도 돼요.',
             '여행 이름: <i>후쿠오카 가족여행</i><br>나라: <i>일본</i> · 날짜: <i>1월 12일 ~ 1월 15일</i><br>함께 가는 사람: <i>은혜, 병준, 단우</i>')}
-          ${card('🗓️', '일정 넣기', '여행을 열고 <b>일정</b> 탭 → <b>＋ 일정 추가</b> (또는 날짜 옆 ＋). "무엇을"과 "어디서"만 써도 돼요. 고민 중인 플랜B는 상태를 <b>예비</b>로.',
-            '무엇을: <i>저녁 모츠나베</i><br>며칠째: <i>1</i> · 시간: <i>18:00</i><br>어디서: <i>모츠나베 오오이시</i> → 검색 결과에서 골라주기')}
+          ${card('🗓️', '일정 넣기 (모든 것의 시작)', '여행을 열고 <b>일정</b> 탭 → <b>＋ 일정 추가</b> (또는 날짜 옆 ＋). "무엇을"과 "어디서"만 써도 돼요. <b>비용</b>을 적으면 경비에, 분류를 <b>숙박</b>으로 고르면 숙소에 자동으로 들어가요. 고민 중인 플랜B는 상태를 <b>예비</b>로 (예비는 숙소·경비엔 안 들어가요).',
+            '무엇을: <i>저녁 모츠나베</i> · 며칠째: <i>1</i> · 시간: <i>18:00</i><br>어디서: <i>모츠나베 오오이시</i> → 검색 결과에서 골라주기<br>비용: <i>6000</i> · 통화: <i>JPY</i> → 경비 1일차에 "식비"로 쏙')}
           ${card('🗺️', '지도로 동선 보기', '<b>지도</b> 탭에서 날짜를 누르면 그날 갈 곳이 번호 순서대로 이어져 보여요. 장소 옆 <b>길찾기</b>를 누르면 구글맵 내비가 열려요. <b>📍 내 위치</b>로 지금 어디 있는지도 볼 수 있어요.',
             '위치가 안 잡힐 땐 구글맵 앱에서 장소를 찾아 <b>공유 → 링크 복사</b> 후 "구글맵 링크" 칸에 붙여넣기')}
-          ${card('🏨', '숙소', '숙소 이름, 예약 번호, 체크인·체크아웃을 넣어두세요. 예약 번호는 카드에서 눌러서 바로 복사돼요.',
-            '숙소 이름: <i>호텔 닛코 후쿠오카</i><br>예약 번호: <i>1234567890</i><br>메모: <i>아기 침대 요청함</i>')}
-          ${card('💰', '경비 · 정산', '돈을 쓸 때마다 한 줄씩. "누가 냈는지"를 적어두면 결제자별 합계가 자동으로 계산돼요. 정산이 끝나면 <b>대기 → 완료</b>를 눌러요.',
-            '무엇에: <i>이치란 라멘 3인</i> · 금액: <i>3200</i> · 통화: <i>JPY</i><br>누가 냈나요: <i>은혜</i> · 누구 몫: <i>전체</i>')}
+          ${card('🏨', '숙소', '일정에서 분류를 <b>숙박</b>으로 고르면 체크인·체크아웃 칸이 나와요. 저장하면 숙소 탭에 자동으로 생기고, 일정표 하루 끝에 "오늘 밤 숙소"가 보여요. 예약 번호·주소는 숙소 탭에서 카드를 눌러 적어주세요 (누르면 바로 복사돼요).',
+            '분류: <i>숙박</i> · 숙소 이름: <i>호텔 닛코 후쿠오카</i><br>체크인: <i>1월 12일 15:00</i> → 체크아웃: <i>1월 15일 11:00</i><br>숙박비: <i>45000</i> → 경비에도 "숙박"으로 들어가요')}
+          ${card('💰', '경비', '일정에 적은 비용이 날짜별·분류별로 자동으로 모여요. 일정에 없는 지출(유심, 환전 수수료, 간식 등)만 <b>＋ 지출 추가</b>로 적으면 돼요. 🔗 표시된 건 누르면 원래 일정이 열려요.',
+            '무엇에: <i>유심 2개</i> · 금액: <i>1200</i> · 통화: <i>JPY</i> · 날짜: <i>1월 12일</i>')}
           ${card('🎒', '준비물', '챙길 것을 한 줄씩 적고, 가방에 넣으면 동그라미를 톡 눌러 체크! 위의 이름 버튼으로 사람별로 볼 수 있어요.',
             '챙길 것: <i>기저귀</i> · 누구 거: <i>단우</i> · 몇 개: <i>10</i>')}
           ${card('📸', '사진 · 추억', '<b>사진·추억</b> 탭에서 일차별 <b>📷 사진 올리기</b>를 누르면 여러 장을 한 번에 올릴 수 있어요. 구글 드라이브 "가족여행" 폴더에 날짜별로 정리돼요.',
             '추억 노트 제목: <i>단우가 처음 기린을 본 날</i><br>이야기: <i>사파리 버스 창문으로 기린이…</i>')}
-          ${card('👨‍👩‍👦', '가족', '<b>가족</b> 메뉴에서 이름과 이모지를 등록해 두면, 결제자·담당자를 고를 때 이름이 바로 떠요.', '')}
+          ${card('👨‍👩‍👦', '가족', '<b>가족</b> 메뉴에서 이름과 이모지를 등록해 두면, 준비물 담당자·추억 작성자를 고를 때 이름이 바로 떠요.', '')}
         </div>
         <div class="help-faq card">
           <h3>자주 묻는 것</h3>
@@ -1058,7 +1180,7 @@
             <p class="member-count">함께한 여행 <b>${trips.length}</b>번</p>
             ${m.birth_date ? `<small class="muted">🎂 ${esc(fmtDot(m.birth_date))}</small>` : ''}
           </article>`;
-        }).join('')}</div>` : emptyBox('👨‍👩‍👧', '가족을 등록하면 결제자·담당자 선택이 편해져요.')}
+        }).join('')}</div>` : emptyBox('👨‍👩‍👧', '가족을 등록하면 준비물 담당자 선택이 편해져요.')}
       </section>`;
   }
 
