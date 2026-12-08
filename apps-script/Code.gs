@@ -91,6 +91,7 @@ function doPost(e) {
           deleteRows_(sheet, [body.id]); return json_({ ok: true });
         case 'uploadPhoto': return json_({ ok: true, row: uploadPhoto_(body) });
         case 'deleteTrip': return json_({ ok: true, removed: deleteTrip_(body.id) });
+        case 'sync':       return json_({ ok: true, report: syncAll_() });
         default: throw new Error('unknown action: ' + body.action);
       }
     } finally {
@@ -491,6 +492,7 @@ function linkLegacyStays_() {
     n++;
   });
   Logger.log('일정으로 연결한 기존 숙소: ' + n + '개');
+  return n;
 }
 
 /**
@@ -502,12 +504,25 @@ function linkLegacyStays_() {
 function linkExistingData() {
   const ss = ss_();
   ['schedule', 'accommodations', 'budget'].forEach(function (name) { ensureSheet_(ss, name); });
-  linkLegacyStays_();
-  linkLegacyBudget_();
-  fixFarCoords_();
+  return {
+    stays: linkLegacyStays_(),
+    budget: linkLegacyBudget_(),
+    coords: fixFarCoords_(),
+  };
 }
 
-const MATCH_STOPWORDS = ['아침', '점심', '저녁', '야식', '쇼핑', '출발', '도착', '근처', '관광', '이동', '식사', '예약', '입장', '입장료', '성인', '아이'];
+/** 웹의 '최신으로' 버튼: 탭/컬럼 맞추기 + 좌표 채우기 + 기존 데이터 연동 정리. 여러 번 눌러도 안전 */
+function syncAll_() {
+  const ss = ss_();
+  Object.keys(SCHEMA).forEach(function (name) { ensureSheet_(ss, name); });
+  PropertiesService.getScriptProperties().setProperty('schema_version', String(SCHEMA_VERSION));
+  const report = linkExistingData();
+  report.filled = backfillCoords();
+  report.schema_version = SCHEMA_VERSION;
+  return report;
+}
+
+const MATCH_STOPWORDS =['아침', '점심', '저녁', '야식', '쇼핑', '출발', '도착', '근처', '관광', '이동', '식사', '예약', '입장', '입장료', '성인', '아이'];
 
 function matchTokens_(s) {
   return String(s || '')
@@ -558,6 +573,7 @@ function linkLegacyBudget_() {
     Logger.log('경비 ' + list.length + '건 → 일정 "' + s.title + '" 비용 ' + comma_(total) + ' ' + cur + ' 로 연결');
   });
   Logger.log('일정에 연결한 기존 경비: ' + merged + '건');
+  return merged;
 }
 
 function distanceKm_(a, b) {
@@ -601,6 +617,7 @@ function fixFarCoords_() {
     });
   });
   Logger.log('엉뚱한 지도 위치 정리: ' + fixed + '개');
+  return fixed;
 }
 
 /* ───────────────────────── Geocoding ───────────────────────── */
@@ -720,6 +737,7 @@ function backfillCoords() {
     });
   });
   Logger.log('좌표 채움: ' + filled + '개');
+  return filled;
 }
 
 function deleteRows_(name, ids) {

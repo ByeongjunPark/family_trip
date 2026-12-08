@@ -111,6 +111,55 @@
     } catch (e) { DB[sheet] = prev; render(); toast('저장 실패: ' + e.message, 'error'); }
   }
 
+  /* ───────── '최신으로' 버튼: 서버 정리 → 최신 데이터 → (새 버전이면) 화면 새로고침 ───────── */
+  let syncing = false;
+  async function syncNow() {
+    if (syncing) return;
+    syncing = true;
+    const btn = $('.sync-btn');
+    if (btn) { btn.classList.add('spinning'); btn.disabled = true; }
+    toast('구글시트와 맞추는 중…');
+    let report = null, note = '';
+    try { report = await API.sync(); } catch (e) {
+      if (/unknown action/.test(e.message)) note = ' (정리 기능은 Apps Script를 새 버전으로 배포하면 켜져요)';
+      else if (e.message !== 'unauthorized') note = ` (정리는 건너뜀: ${e.message})`;
+    }
+    try {
+      DB = await API.loadAll(); ui.error = '';
+    } catch (e) { ui.error = e.message; }
+    render();
+    if (btn) { btn.classList.remove('spinning'); btn.disabled = false; }
+    syncing = false;
+    if (ui.error) return;
+    const r = report || {};
+    const bits = [
+      r.budget ? `경비 ${r.budget}건을 일정에 연결` : '',
+      r.stays ? `숙소 ${r.stays}곳을 일정에 연결` : '',
+      r.coords ? `엉뚱한 위치 ${r.coords}곳 정리` : '',
+      r.filled ? `위치 ${r.filled}곳 찾음` : '',
+    ].filter(Boolean);
+    const msg = `최신으로 맞췄어요 ✨${bits.length ? ' · ' + bits.join(', ') : ''}${note}`;
+    if (await siteUpdated()) {
+      sessionStorage.setItem('ft_after_reload', msg + ' · 화면도 새 버전으로 바꿨어요');
+      location.reload();
+      return;
+    }
+    toast(msg);
+  }
+
+  // 배포된 사이트가 바뀌었는지: index.html 의 app.js?v=버전 을 지금 것과 비교
+  async function siteUpdated() {
+    const s = $('script[src*="js/app.js"]');
+    const cur = s && (s.getAttribute('src').match(/[?&]v=(\w+)/) || [])[1];
+    if (!cur) return false; // 로컬 테스트 등 버전 표시가 없으면 건너뜀
+    try {
+      // cache:'reload' → 네트워크에서 받아 브라우저 캐시도 갱신 (이어지는 location.reload 가 새 페이지를 받음)
+      const html = await (await fetch(location.pathname, { cache: 'reload' })).text();
+      const next = (html.match(/js\/app\.js\?v=(\w+)/) || [])[1];
+      return !!next && next !== cur;
+    } catch (e) { return false; }
+  }
+
   async function refreshQuiet() {
     try { DB = await API.loadAll(); render(); } catch (e) { /* 다음 새로고침 때 반영 */ }
   }
@@ -1190,7 +1239,7 @@
           <h3>자주 묻는 것</h3>
           <p><b>Q. 잘못 넣었어요!</b> → 그 항목을 누르면 수정 화면이 열려요. 아래 <b>삭제</b> 버튼으로 지울 수도 있어요.</p>
           <p><b>Q. 휴대폰에서 앱처럼 쓰고 싶어요.</b> → 브라우저 메뉴에서 <b>홈 화면에 추가</b>를 누르세요.</p>
-          <p><b>Q. 내용이 안 바뀌어 보여요.</b> → 화면을 아래로 당겨 새로고침하거나, 탭을 닫았다가 다시 열어주세요.</p>
+          <p><b>Q. 내용이 안 바뀌어 보여요.</b> → 오른쪽 위 <b>🔄 최신으로</b> 버튼을 누르세요. 구글시트의 최신 내용을 불러오고, 숙소·경비 연결도 다시 맞추고, 사이트가 새 버전이면 화면도 바꿔줘요.</p>
         </div>
       </section>`;
   }
@@ -1260,6 +1309,7 @@
         break;
       }
       case 'settings': openSettings(); break;
+      case 'sync': syncNow(); break;
       case 'reload': reload(); break;
     }
   });
@@ -1292,5 +1342,8 @@
 
   document.title = CFG.SITE_TITLE;
   window.FT_MAP.onNotify((m) => toast(m, 'error'));
-  reload();
+  reload().then(() => {
+    const after = sessionStorage.getItem('ft_after_reload');
+    if (after) { sessionStorage.removeItem('ft_after_reload'); toast(after); }
+  });
 })();

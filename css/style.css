@@ -69,6 +69,12 @@ h1, h2 { font-family: var(--serif); }
 .dot.live { background: var(--sage); box-shadow: 0 0 0 3px rgba(127, 168, 138, .25); }
 .icon-btn { width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); display: grid; place-items: center; font-size: 16px; transition: transform .15s, background .2s; }
 .icon-btn:hover { background: var(--sand); transform: translateY(-1px); }
+.sync-btn { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px 0 11px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); color: var(--ink-2); font: inherit; font-size: 13.5px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .2s, transform .15s; }
+.sync-btn:hover { background: var(--sand); transform: translateY(-1px); }
+.sync-btn:disabled { opacity: .75; cursor: progress; }
+.sync-ico { display: inline-block; font-size: 15px; }
+.sync-btn.spinning .sync-ico { animation: ft-spin 1s linear infinite; }
+@keyframes ft-spin { to { transform: rotate(360deg); } }
 
 /* ── buttons ── */
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 11px 20px; font-weight: 600; font-size: 14px; transition: transform .15s, box-shadow .2s, background .2s; white-space: nowrap; }
@@ -464,6 +470,8 @@ li.done .ci-name { color: var(--muted); text-decoration: line-through; text-deco
 @media (max-width: 640px) {
   .topbar { gap: 10px; padding: 10px 14px; }
   .brand-text, .mode-pill { display: none; }
+  .sync-btn { width: 38px; padding: 0; justify-content: center; }
+  .sync-label { display: none; }
   .nav a { padding: 7px 11px; font-size: 14px; }
   .container { padding: 0 14px 48px; }
   .stats { grid-template-columns: repeat(2, 1fr); }

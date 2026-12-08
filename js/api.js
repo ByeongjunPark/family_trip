@@ -66,6 +66,8 @@ window.FT_API = (function () {
     async update(sheet, row) { requireLive(); return (await post({ action: 'update', sheet, row })).row; },
     async remove(sheet, id) { requireLive(); await post({ action: 'delete', sheet, id }); },
     async removeTrip(id) { requireLive(); await post({ action: 'deleteTrip', id }); },
+    /** 서버 정리(컬럼·연동·좌표) → { stays, budget, coords, filled, schema_version } */
+    async sync() { requireLive(); return (await post({ action: 'sync' })).report || {}; },
     /** payload: { trip_id, day, date, filename, mime, data(base64), caption, uploaded_by } */
     async uploadPhoto(payload) { requireLive(); return (await post({ action: 'uploadPhoto', ...payload })).row; },
     async searchPlaces(q, country) { requireLive(); return (await getJSON({ action: 'geocode', q, country: country || '' })).data || []; },
