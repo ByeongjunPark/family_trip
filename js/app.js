@@ -202,13 +202,18 @@
       { k: 'currency', label: '통화', type: 'select', options: CURRENCIES, half: true },
       { k: 'notes', label: '메모', type: 'textarea', rows: 2, ph: '예: 아기 침대 요청함 / 조식 포함 / 주차 1박 1,500엔' },
     ]),
-    budget: () => [
+    budget: (row = {}, isNew = true) => [
       { k: 'item', label: '무엇에 썼나요?', req: true, ph: '예: 유심, 환전 수수료, 편의점 간식' },
       { k: 'amount', label: '금액', type: 'number', req: true, half: true, ph: '예: 3200' },
       { k: 'currency', label: '통화', type: 'select', options: CURRENCIES, half: true, hint: '일본이면 JPY' },
       { k: 'date', label: '날짜', type: 'date', half: true, hint: '날짜를 넣으면 그날 경비로 묶여요' },
       { k: 'category', label: '분류', type: 'select', options: CAT.budget, half: true },
       { k: 'notes', label: '메모', type: 'textarea', rows: 2, ph: '예: 카드 결제 / 현금 / 예상 금액' },
+      // 이미 있는 (일정과 따로 적은) 경비는 일정에 합칠 수 있다
+      ...(!isNew && row.trip_id && !row.schedule_id ? [{
+        k: '_link', label: '🔗 일정에 합치기 (선택)', type: 'pick', options: schedulePicks(row),
+        hint: '고르면 이 금액이 그 일정의 비용에 더해지고, 경비에는 그 일정 이름으로 보여요',
+      }] : []),
     ],
     checklist: () => [
       { k: 'item', label: '챙길 것', req: true, ph: '예: 여권, 기저귀, 110v 변환 플러그' },
@@ -273,6 +278,8 @@
           <div class="place-map" data-place-map></div>
           <div class="place-foot"><span class="geo-status" data-geo-status></span><button type="button" class="btn ghost small" data-geo-here>📍 지금 있는 곳</button></div>
         </div>`;
+      case 'pick': // options: [{ v, t }]
+        input = `<select id="${id}" name="${f.k}"><option value="">연결 안 함</option>${f.options.map((o) => `<option value="${esc(o.v)}" ${o.v === val ? 'selected' : ''}>${esc(o.t)}</option>`).join('')}</select>`; break;
       case 'textarea': input = `<textarea id="${id}" name="${f.k}" rows="${f.rows || 3}" placeholder="${esc(f.ph || '')}">${esc(val)}</textarea>`; break;
       case 'select': {
         const opts = [...f.options]; if (val && !opts.includes(val)) opts.push(val);
@@ -397,8 +404,22 @@
     paint();
   }
 
+  // 따로 적은 경비를 일정에 합치기: 일정 비용에 더하고, 이 경비 줄은 지운다 (연결된 경비는 서버가 새로 만든다)
+  async function linkBudgetToSchedule(b, s) {
+    if (!s) return;
+    const base = s.cost !== '' && s.cost !== undefined && !isNaN(Number(s.cost)) ? Number(s.cost) : 0;
+    try {
+      await API.remove('budget', b.id);
+      await API.update('schedule', { id: s.id, cost: base + (Number(b.amount) || 0), currency: b.currency || tripCurrency(byId('trips', s.trip_id)) });
+      await refreshQuiet();
+      toast(`"${s.title}" 일정에 연결했어요 🔗`);
+    } catch (e) { toast('연결 실패: ' + e.message, 'error'); refreshQuiet(); }
+  }
+
   function openForm(sheet, row, isNew) {
-    const fields = FIELDS[sheet](row);
+    // 예전 일정은 통화가 비어 있을 수 있어 여행 나라 통화로 채워 보여준다
+    if (sheet === 'schedule' && !row.currency) row = { ...row, currency: tripCurrency(byId('trips', row.trip_id)) };
+    const fields = FIELDS[sheet](row, isNew);
     const linkedSched = sheet === 'accommodations' && row.schedule_id ? byId('schedule', row.schedule_id) : null;
     const tip = linkedSched
       ? `<div class="form-tip link-tip"><span>🔗 일정 <b>"${esc(linkedSched.title)}"</b>과 연결된 숙소예요. 이름·날짜·위치·숙박비는 일정에서 바꾸면 여기도 같이 바뀌어요.</span>
@@ -491,6 +512,14 @@
           if (out.cost !== '' && !out.currency) out.currency = tripCurrency(byId('trips', out.trip_id));
         }
         if (sheet === 'trips' && out.start_date && out.end_date && out.end_date < out.start_date) { toast('도착일이 출발일보다 빨라요', 'error'); return; }
+        const linkTo = out._link; delete out._link;
+        if (sheet === 'budget' && linkTo) {
+          const s = byId('schedule', linkTo);
+          if (s && s.cost !== '' && s.cost !== undefined && s.currency && s.currency !== out.currency) { toast(`이 일정은 ${s.currency}로 적혀 있어요. 통화를 맞춰주세요`, 'error'); return; }
+          closeModal();
+          linkBudgetToSchedule(out, s);
+          return;
+        }
         closeModal();
         saveRow(sheet, out, isNew);
         if (isNew && sheet === 'trips') location.hash = `#/trip/${out.id}`;
@@ -763,6 +792,19 @@
     return stays.map((a) => `<a class="night-stay" href="#/trip/${encodeURIComponent(t.id)}/accommodations">🌙 오늘 밤 숙소 <b>${esc(a.name)}</b><span>→</span></a>`).join('');
   }
 
+  // 경비를 합칠 수 있는 일정 목록 (같은 날 일정이 맨 위)
+  function schedulePicks(b) {
+    const t = byId('trips', b.trip_id) || {};
+    return ofTrip('schedule', b.trip_id)
+      .filter(linkedOk)
+      .map((s) => {
+        const d = Number(s.day) || (s.date && t.start_date ? nightsBetween(t.start_date, s.date) + 1 : 0);
+        return { s, d, same: !!b.date && s.date === b.date };
+      })
+      .sort((x, y) => (y.same - x.same) || ((x.d || 999) - (y.d || 999)) || String(x.s.start_time || '99').localeCompare(String(y.s.start_time || '99')))
+      .map(({ s, d, same }) => ({ v: s.id, t: `${same ? '⭐ ' : ''}${d ? `${d}일차 ` : ''}${s.start_time ? `${s.start_time} ` : ''}${s.title}${s.cost !== '' && s.cost !== undefined ? ` (지금 ${fmtMoney(s.cost, s.currency)})` : ''}` }));
+  }
+
   /* 일정 → 일차 계산 + 정렬 (취소 제외) */
   function tripStops(t) {
     return ofTrip('schedule', t.id)
@@ -887,7 +929,8 @@
           ${where ? `<a class="loc" href="${esc(mapLink(a.map_url, where))}" target="_blank" rel="noopener" data-stop>📍 ${esc(where)}</a>` : ''}
           <dl class="kv">
             <div><dt>예약번호</dt><dd>${a.confirmation_code ? `<button class="code" data-action="copy" data-text="${esc(a.confirmation_code)}" data-stop>${esc(a.confirmation_code)} 📋</button>` : '<span class="muted">눌러서 입력</span>'}</dd></div>
-            ${a.price !== '' && a.price !== undefined ? `<div><dt>숙박비</dt><dd>${esc(fmtMoney(a.price, a.currency))}</dd></div>` : ''}
+            <div><dt>숙박비</dt><dd>${a.price !== '' && a.price !== undefined ? esc(fmtMoney(a.price, a.currency))
+              : linked ? `<button class="need-btn" data-action="edit" data-sheet="schedule" data-id="${esc(linked.id)}">아직 없어요 · 입력하기</button>` : '<span class="muted">눌러서 입력</span>'}</dd></div>
           </dl>
           ${a.notes ? `<p class="note">${esc(a.notes)}</p>` : ''}
         </article>`;
@@ -918,6 +961,9 @@
     return `
       <div class="section-head"><h2>경비</h2>${addBtn('budget', t, '지출 추가', { date: tripPhase(t) === 'ongoing' ? ymd(new Date()) : (t.start_date || ymd(new Date())) })}</div>
       <p class="link-note">🔗 일정에 <b>비용</b>을 적으면 날짜·분류별로 여기에 자동으로 쌓여요. 일정에 없는 지출(유심, 환전 수수료, 간식 등)만 <b>＋ 지출 추가</b>로 적으면 돼요.</p>
+      ${ofTrip('accommodations', t.id).filter((a) => (a.price === '' || a.price === undefined) && a.schedule_id && byId('schedule', a.schedule_id)).map((a) => `
+        <button class="need-note" data-action="edit" data-sheet="schedule" data-id="${esc(a.schedule_id)}">🏨 <b>${esc(a.name)}</b> 숙박비가 아직 없어요 <span>입력하기 →</span></button>`).join('')}
+      ${items.some((b) => !b.schedule_id) ? '<p class="muted small unlinked-hint">💡 🔗 표시가 없는 경비는 일정과 따로 적은 거예요. 눌러서 "일정에 합치기"로 연결할 수 있어요.</p>' : ''}
       ${items.length ? `
       <div class="budget-summary">
         <div class="card total-card">

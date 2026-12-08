@@ -179,10 +179,15 @@ function setup() {
 
   // settings 탭의 import_from 에 시트 주소가 있으면 그 시트의 데이터를 가져온다
   const importFrom = settingValue_('import_from');
-  if (importFrom) importData(); else Logger.log('settings 탭에 import_from 이 비어 있어 가져오기는 건너뜀');
+  if (importFrom) {
+    importData();
+    // 한 번 가져왔으면 비운다 (정리·병합한 행이 다음 setup 때 다시 들어오지 않도록)
+    setSettingValue_('import_from', '');
+    Logger.log('가져오기를 마쳐서 settings 의 import_from 을 비웠어요. 다시 가져오려면 주소를 다시 적으세요');
+  } else Logger.log('settings 탭에 import_from 이 비어 있어 가져오기는 건너뜀');
 
   backfillCoords();
-  linkLegacyStays_();
+  linkExistingData();
   PropertiesService.getScriptProperties().setProperty('schema_version', String(SCHEMA_VERSION));
   Logger.log('setup 완료 (schema v' + SCHEMA_VERSION + ', 연결된 기존 행 ' + orphan + '개)');
 }
@@ -262,6 +267,15 @@ function settingValue_(key) {
     if (String(r[0]).trim() === key) v = String(r[1]).trim();
   });
   return v;
+}
+
+function setSettingValue_(key, value) {
+  const sh = settingsSheet_();
+  if (!sh || sh.getLastRow() < 1) return;
+  const keys = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
+  for (let i = 0; i < keys.length; i++) {
+    if (String(keys[i][0]).trim() === key) { sh.getRange(i + 1, 2).setValue(value); return; }
+  }
 }
 
 /* ───────────────────────── Data access ───────────────────────── */
@@ -477,6 +491,116 @@ function linkLegacyStays_() {
     n++;
   });
   Logger.log('일정으로 연결한 기존 숙소: ' + n + '개');
+}
+
+/**
+ * 기존 데이터 정리 (setup 에서 자동 실행, 단독 실행도 가능 · 여러 번 실행해도 안전)
+ *  1. 일정과 연결 안 된 숙소 → '숙박' 일정으로 만들어 연결
+ *  2. 일정과 연결 안 된 경비 → 같은 날 같은 이름의 일정을 찾아 그 일정의 비용으로 합치고 연결
+ *  3. 여행지에서 터무니없이 먼 지도 위치(검색 오류) → 여행 나라로 다시 검색
+ */
+function linkExistingData() {
+  const ss = ss_();
+  ['schedule', 'accommodations', 'budget'].forEach(function (name) { ensureSheet_(ss, name); });
+  linkLegacyStays_();
+  linkLegacyBudget_();
+  fixFarCoords_();
+}
+
+const MATCH_STOPWORDS = ['아침', '점심', '저녁', '야식', '쇼핑', '출발', '도착', '근처', '관광', '이동', '식사', '예약', '입장', '입장료', '성인', '아이'];
+
+function matchTokens_(s) {
+  return String(s || '')
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')            // 괄호 안 설명 제거: (성인 2), [1안]
+    .replace(/[^0-9A-Za-z぀-ヿ㐀-鿿가-힣]+/g, ' ')
+    .trim().split(/\s+/)
+    .filter(function (t) { return t.length >= 2 && MATCH_STOPWORDS.indexOf(t) === -1; });
+}
+
+function comma_(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+/** 연결 안 된 경비를 같은 날짜 · 이름이 겹치는 확정 일정에 합친다. 애매하면(후보 2개 이상 동점) 건드리지 않는다. */
+function linkLegacyBudget_() {
+  const schedules = readSheet_('schedule').filter(isActiveSchedule_);
+  const groups = {}; // schedule id → [budget rows]
+  readSheet_('budget').forEach(function (b) {
+    if (b.schedule_id || !b.trip_id || !b.date || b.amount === '' || isNaN(Number(b.amount))) return;
+    const bt = matchTokens_(b.item);
+    let best = null, bestScore = 0, tie = false;
+    schedules.forEach(function (s) {
+      if (s.trip_id !== b.trip_id || s.date !== b.date) return;
+      const st = matchTokens_(s.title + ' ' + s.location_name);
+      const score = bt.filter(function (t) { return st.some(function (x) { return x === t || x.indexOf(t) !== -1 || t.indexOf(x) !== -1; }); }).length;
+      if (score > bestScore) { best = s; bestScore = score; tie = false; } else if (score && score === bestScore) tie = true;
+    });
+    if (best && !tie) (groups[best.id] = groups[best.id] || []).push(b);
+  });
+
+  let merged = 0;
+  Object.keys(groups).forEach(function (sid) {
+    const s = schedules.filter(function (x) { return x.id === sid; })[0];
+    const list = groups[sid];
+    const cur = list[0].currency || 'KRW';
+    if (list.some(function (b) { return (b.currency || 'KRW') !== cur; })) return;          // 통화가 섞이면 건너뜀
+    if (s.cost !== '' && s.currency && s.currency !== cur) return;
+    const base = s.cost !== '' && !isNaN(Number(s.cost)) ? Number(s.cost) : 0;
+    const total = base + list.reduce(function (sum, b) { return sum + Number(b.amount); }, 0);
+    // 원래 경비 이름·금액·메모는 연결된 경비의 메모로 남긴다
+    const breakdown = list.map(function (b) { return list.length > 1 ? b.item + ' ' + comma_(b.amount) : b.item; }).join(' + ');
+    const memo = [];
+    list.forEach(function (b) { String(b.notes || '').split(' · ').forEach(function (p) { p = p.trim(); if (p && memo.indexOf(p) === -1) memo.push(p); }); });
+    deleteRows_('budget', list.map(function (b) { return b.id; }));
+    updateRow_('schedule', { id: sid, cost: total, currency: cur });
+    syncSchedule_(sid);
+    const linked = linkedRows_('budget', sid)[0];
+    if (linked) updateRow_('budget', { id: linked.id, notes: [breakdown].concat(memo).join(' · ') });
+    merged += list.length;
+    Logger.log('경비 ' + list.length + '건 → 일정 "' + s.title + '" 비용 ' + comma_(total) + ' ' + cur + ' 로 연결');
+  });
+  Logger.log('일정에 연결한 기존 경비: ' + merged + '건');
+}
+
+function distanceKm_(a, b) {
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function median_(arr) {
+  const s = arr.slice().sort(function (x, y) { return x - y; });
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/** 여행의 다른 장소들과 3,000km 넘게 떨어진 일정 위치는 검색 오류로 보고, 여행 나라 기준으로 다시 검색한다 */
+function fixFarCoords_() {
+  const trips = readSheet_('trips');
+  const rows = readSheet_('schedule').filter(hasCoord_);
+  let fixed = 0;
+  trips.forEach(function (t) {
+    const pts = rows.filter(function (r) { return r.trip_id === t.id; });
+    if (pts.length < 3) return;
+    const center = { lat: median_(pts.map(function (p) { return Number(p.lat); })), lng: median_(pts.map(function (p) { return Number(p.lng); })) };
+    const region = COUNTRY_REGION[String(t.country || '').trim()] || '';
+    pts.forEach(function (r) {
+      if (r.category === '이동') return; // 출발 공항 등은 원래 멀 수 있다
+      if (distanceKm_(center, { lat: Number(r.lat), lng: Number(r.lng) }) < 3000) return;
+      const q = String(r.location_name || '').trim();
+      const c = q && region ? geocode_(q + (t.destination ? ' ' + t.destination : ''), region) || geocode_(q, region) : null;
+      if (c && distanceKm_(center, c) < 3000) {
+        updateRow_('schedule', { id: r.id, lat: c.lat, lng: c.lng });
+        fixed++;
+        Logger.log('위치 다시 찾음: "' + r.title + '"');
+      } else {
+        // 다시 찾지 못하면 잘못된 위치를 지운다 (웹에서 "위치가 없어요 · 눌러서 장소 입력"으로 보임)
+        updateRow_('schedule', { id: r.id, lat: '', lng: '' });
+        fixed++;
+        Logger.log('엉뚱한 위치를 지움 (웹에서 다시 골라주세요): "' + r.title + '"');
+      }
+    });
+  });
+  Logger.log('엉뚱한 지도 위치 정리: ' + fixed + '개');
 }
 
 /* ───────────────────────── Geocoding ───────────────────────── */
