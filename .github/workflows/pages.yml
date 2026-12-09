@@ -18,12 +18,11 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# build(업로드)와 deploy(배포)를 다른 job 으로 나눈다 (GitHub 공식 템플릿 방식).
+# 한 job 에서 바로 이어 하면 가끔 "No artifacts named github-pages" 로 배포가 실패한다.
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
 
@@ -55,5 +54,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: .
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
