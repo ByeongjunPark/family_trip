@@ -502,6 +502,24 @@
       });
       if ($('[data-place-map]', form)) mountPlacePicker(form, sheet, row);
 
+      // 외화 금액을 적으면 원화 환산을 바로 보여준다
+      const amtEl = form.elements.namedItem('amount') || form.elements.namedItem('cost') || form.elements.namedItem('price');
+      const curEl = form.elements.namedItem('currency');
+      if (amtEl && curEl && amtEl.closest) {
+        const hint = document.createElement('small');
+        hint.className = 'fx-hint';
+        amtEl.closest('.field').appendChild(hint);
+        const upd = () => {
+          const v = parseFloat(amtEl.value), c = curEl.value;
+          const w = !v || !c || c === 'KRW' ? null : FX.toKRW(v, c);
+          hint.textContent = w === null ? '' : `💱 ${wonText(w)}`;
+        };
+        amtEl.addEventListener('input', upd);
+        curEl.addEventListener('change', upd);
+        if (FX.shouldLoad()) FX.load().then(upd).catch(() => {});
+        upd();
+      }
+
       // 일정: 분류가 '숙박'이면 체크아웃 칸을 보이고, 이름·예시를 숙소용으로 바꾼다
       const isStay = () => sheet === 'schedule' && form.elements.category && form.elements.category.value === '숙박';
       const applyMode = () => {
@@ -755,6 +773,7 @@
             <div class="next-people">${splitNames(t.travelers).map(chip).join('')}</div>
           </div>
           <div class="trip-actions">
+            ${tripCurrency(t) !== 'KRW' ? `<button class="btn ghost small" data-action="fx" data-cur="${esc(tripCurrency(t))}">💱 환율</button>` : ''}
             <button class="btn ghost small" data-action="edit" data-sheet="trips" data-id="${esc(t.id)}">✏️ 수정</button>
             <button class="btn ghost small danger" data-action="delete-trip" data-id="${esc(t.id)}">삭제</button>
           </div>
@@ -1023,6 +1042,34 @@
   };
   const moneyList = (o) => Object.entries(o).map(([c, n]) => esc(fmtMoney(n, c))).join(' · ');
 
+  /* ───────── 환율 (원화 환산) ───────── */
+  const FX = window.FT_FX;
+  const CUR_NAME = { KRW: '원화', JPY: '엔화', USD: '달러', EUR: '유로', CNY: '위안화', TWD: '대만달러', THB: '바트', VND: '동' };
+  const curName = (c) => CUR_NAME[c] || c;
+  const onlyKRW = (o) => Object.keys(o).every((c) => c === 'KRW');
+  // 통화별 합계 → 원화 합계 (시세가 없는 통화가 있으면 null)
+  const krwOf = (o) => {
+    let s = 0;
+    for (const [c, n] of Object.entries(o)) { const v = FX.toKRW(n, c); if (v === null) return null; s += v; }
+    return s;
+  };
+  const wonText = (n) => `≈ ${Math.round(n).toLocaleString('ko-KR')}원`;
+  const RATE_UNIT = { JPY: 100, VND: 1000 };
+  function rateLabel(cur) {
+    const per = RATE_UNIT[cur] || 1;
+    const v = FX.toKRW(per, cur);
+    if (v === null) return '';
+    const won = v >= 100 ? Math.round(v).toLocaleString('ko-KR') : v.toFixed(v >= 10 ? 1 : 2);
+    return `${esc(fmtMoney(per, cur))} = ${won}원`;
+  }
+  const fxWhen = () => {
+    const i = FX.info(); if (!i || !i.updated) return '';
+    const d = new Date(i.updated);
+    return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} 기준`;
+  };
+  // 시세가 없거나 오래됐으면 받아와서 다시 그린다
+  function ensureFx() { if (FX.shouldLoad()) FX.load().then(() => render()).catch(() => {}); }
+
   function tabBudget(t) {
     const items = ofTrip('budget', t.id);
     const totals = sumByCur(items); const byCat = {};
@@ -1037,8 +1084,12 @@
     items.forEach((b) => { (groups[b.date || ''] = groups[b.date || ''] || []).push(b); });
     const dates = Object.keys(groups).sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
     const timeOf = (b) => { const s = b.schedule_id && byId('schedule', b.schedule_id); return (s && s.start_time) || '99'; };
+    const foreign = curs.filter((c) => c !== 'KRW');
+    if (foreign.length) ensureFx();
+    const totalKRW = foreign.length ? krwOf(totals) : null;
+    const fxCur = foreign[0] || tripCurrency(t);
     return `
-      <div class="section-head"><h2>경비</h2>${addBtn('budget', t, '지출 추가', { date: tripPhase(t) === 'ongoing' ? ymd(new Date()) : (t.start_date || ymd(new Date())) })}</div>
+      <div class="section-head"><h2>경비</h2><div class="head-btns"><button class="btn ghost" data-action="fx" data-cur="${esc(fxCur)}">💱 환율 계산기</button>${addBtn('budget', t, '지출 추가', { date: tripPhase(t) === 'ongoing' ? ymd(new Date()) : (t.start_date || ymd(new Date())) })}</div></div>
       <p class="link-note">🔗 일정에 <b>비용</b>을 적으면 날짜·분류별로 여기에 자동으로 쌓여요. 일정에 없는 지출(유심, 환전 수수료, 간식 등)만 <b>＋ 지출 추가</b>로 적으면 돼요.</p>
       ${ofTrip('accommodations', t.id).filter((a) => (a.price === '' || a.price === undefined) && a.schedule_id && byId('schedule', a.schedule_id)).map((a) => `
         <button class="need-note" data-action="edit" data-sheet="schedule" data-id="${esc(a.schedule_id)}">🏨 <b>${esc(a.name)}</b> 숙박비가 아직 없어요 <span>입력하기 →</span></button>`).join('')}
@@ -1046,14 +1097,37 @@
       ${items.length ? `
       <div class="budget-summary">
         <div class="card total-card">
-          <span class="label">총 경비</span>
-          ${curs.map((c) => `<div class="total">${esc(fmtMoney(totals[c], c))}</div>`).join('')}
+          ${foreign.length && totalKRW !== null ? `
+            <span class="label">총 경비 <small>(원화로 환산)</small></span>
+            <div class="total">${wonText(totalKRW).replace('≈ ', '')}</div>` : !foreign.length ? `
+            <span class="label">총 경비</span>
+            <div class="total">${esc(fmtMoney(totals.KRW, 'KRW'))}</div>` : `
+            <span class="label">총 경비</span>
+            <small class="fx-rate">💱 환율 불러오는 중…</small>`}
+          ${curs.length > 1 || foreign.length ? `
+          <ul class="cur-split">${curs.sort((a, b) => (a === 'KRW' ? 1 : b === 'KRW' ? -1 : 0)).map((c) => `
+            <li><span class="cur-chip cur-${esc(c)}">${esc(curName(c))}</span>
+              <b>${esc(fmtMoney(totals[c], c))}${c !== 'KRW' && FX.toKRW(totals[c], c) !== null ? `<small>${wonText(FX.toKRW(totals[c], c))}</small>` : ''}</b></li>`).join('')}</ul>` : ''}
+          ${foreign.length && totalKRW !== null ? `<small class="fx-rate">💱 ${foreign.map(rateLabel).filter(Boolean).join(' · ')} · ${esc(fxWhen())}</small>` : ''}
           <span class="pill ok">${items.length}건${linkedCount ? ` · 일정에서 ${linkedCount}건` : ''}</span>
         </div>
         <div class="card">
-          <span class="label">분류별</span>
-          ${curs.map((c) => Object.entries(byCat[c]).sort((a, b) => b[1] - a[1]).map(([k, v]) => `
-            <div class="cat-bar"><span class="cb-name">${esc(k)}</span><div class="bar"><i class="bcat-${esc(k)}" style="width:${Math.max(4, (v / totals[c]) * 100)}%"></i></div><b>${esc(fmtMoney(v, c))}</b></div>`).join('')).join('')}
+          ${(() => {
+            // 분류별: 원화로 환산해서 통화 상관없이 한 줄로 합친다 (환율이 아직 없으면 통화별로)
+            const catKRW = {}; let ok = true;
+            items.forEach((b) => {
+              const w = FX.toKRW(Number(b.amount) || 0, b.currency || 'KRW');
+              if (w === null) ok = false; else catKRW[b.category || '기타'] = (catKRW[b.category || '기타'] || 0) + w;
+            });
+            if (ok) {
+              const sum = Object.values(catKRW).reduce((s, v) => s + v, 0) || 1;
+              return `<span class="label">분류별${foreign.length ? ' <small>(원화로 환산)</small>' : ''}</span>
+                ${Object.entries(catKRW).sort((a, b) => b[1] - a[1]).map(([k, v]) => `
+                <div class="cat-bar"><span class="cb-name">${esc(k)}</span><div class="bar"><i class="bcat-${esc(k)}" style="width:${Math.max(4, (v / sum) * 100)}%"></i></div><b>${Math.round(v).toLocaleString('ko-KR')}원 <small>${Math.round((v / sum) * 100)}%</small></b></div>`).join('')}`;
+            }
+            return `<span class="label">분류별</span>${curs.map((c) => Object.entries(byCat[c]).sort((a, b) => b[1] - a[1]).map(([k, v]) => `
+              <div class="cat-bar"><span class="cb-name">${esc(k)}</span><div class="bar"><i class="bcat-${esc(k)}" style="width:${Math.max(4, (v / totals[c]) * 100)}%"></i></div><b>${esc(fmtMoney(v, c))}</b></div>`).join('')).join('')}`;
+          })()}
         </div>
       </div>
       ${dates.map((date) => {
@@ -1064,7 +1138,7 @@
         <div class="bud-day">
           <div class="bud-day-head">
             <h3>${inTrip ? `<span class="day-no" style="color:${window.FT_MAP.dayColor(d)}">Day ${d}</span> ` : ''}${date ? esc(fmtMD(date)) : '날짜 미정'}${date && !inTrip ? ' <small class="muted">(여행 전·후)</small>' : ''}</h3>
-            <b>${moneyList(sumByCur(list))}</b>
+            <b>${moneyList(sumByCur(list))}${(() => { const o = sumByCur(list); const k = onlyKRW(o) ? null : krwOf(o); return k !== null ? `<small>${wonText(k)}</small>` : ''; })()}</b>
           </div>
           <ul class="bud-list">${list.map((b) => {
             const s = b.schedule_id && byId('schedule', b.schedule_id);
@@ -1075,11 +1149,69 @@
                 <strong>${esc(b.item)}</strong>
                 <small>${s ? `<span class="linked">🔗 일정${s.start_time ? ` ${esc(s.start_time)}` : ''}</span>` : ''}${b.notes ? `${s ? ' · ' : ''}${esc(b.notes)}` : ''}</small>
               </div>
-              <b class="bud-amt">${esc(fmtMoney(b.amount, b.currency))}</b>
+              <b class="bud-amt"><span class="cur-chip cur-${esc(b.currency || 'KRW')}">${esc(curName(b.currency || 'KRW'))}</span>${esc(fmtMoney(b.amount, b.currency))}${(b.currency || 'KRW') !== 'KRW' && FX.toKRW(b.amount, b.currency) !== null ? `<small>${wonText(FX.toKRW(b.amount, b.currency))}</small>` : ''}</b>
             </li>`;
           }).join('')}</ul>
         </div>`;
       }).join('')}` : emptyBox('🪙', '일정에 비용을 적거나, 여기서 지출을 직접 추가해 보세요.')}`;
+  }
+
+  /* 💱 환율 계산기: 외화 ↔ 원화 양방향 */
+  const FX_QUICK = { JPY: [500, 1000, 3000, 5000, 10000], USD: [1, 10, 50, 100], EUR: [1, 10, 50, 100], VND: [10000, 50000, 100000, 500000], TWD: [100, 500, 1000], THB: [100, 500, 1000], CNY: [10, 50, 100, 500] };
+  function openFx(cur) {
+    const curs = CURRENCIES.filter((c) => c !== 'KRW');
+    if (!curs.includes(cur)) cur = 'JPY';
+    openModal(`
+      <div class="form fx">
+        <header class="modal-head"><h3>💱 환율 계산기</h3><button type="button" class="icon-btn" data-close aria-label="닫기">✕</button></header>
+        <div class="fx-box">
+          <label class="fx-row">
+            <select data-fx-cur aria-label="통화">${curs.map((c) => `<option value="${c}" ${c === cur ? 'selected' : ''}>${c} · ${esc(CUR[c] || c)}</option>`).join('')}</select>
+            <input data-fx-a type="text" size="4" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="외화 금액">
+          </label>
+          <div class="fx-swap" aria-hidden="true">⇅</div>
+          <label class="fx-row">
+            <span class="fx-krw">KRW · 원</span>
+            <input data-fx-k type="text" size="4" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="원화 금액">
+          </label>
+        </div>
+        <div class="fx-quick" data-fx-quick></div>
+        <p class="fx-meta" data-fx-meta>환율 불러오는 중…</p>
+        <footer class="modal-foot"><button type="button" class="btn ghost small" data-fx-refresh>🔄 시세 새로 받기</button><button type="button" class="btn primary" data-close>닫기</button></footer>
+      </div>`, (root) => {
+      const sel = $('[data-fx-cur]', root), a = $('[data-fx-a]', root), k = $('[data-fx-k]', root);
+      const quick = $('[data-fx-quick]', root), meta = $('[data-fx-meta]', root);
+      const num = (s) => { const v = parseFloat(String(s).replace(/[^\d.]/g, '')); return isNaN(v) ? null : v; };
+      const fmtF = (v) => Number(v).toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+      let last = 'a';
+      const calc = () => {
+        const c = sel.value;
+        if (last === 'a') { const v = num(a.value); const w = v === null ? null : FX.toKRW(v, c); k.value = w === null ? '' : Math.round(w).toLocaleString('ko-KR'); }
+        else { const v = num(k.value); const f = v === null ? null : FX.fromKRW(v, c); a.value = f === null ? '' : fmtF(f); }
+      };
+      const paintMeta = () => {
+        const i = FX.info();
+        if (!i || !FX.has(sel.value)) { meta.textContent = i ? '이 통화의 시세가 없어요' : '환율 불러오는 중…'; return; }
+        meta.innerHTML = `${rateLabel(sel.value)} · ${esc(fxWhen())}<br><span>하루 한 번 갱신되는 시세라 은행·카드 환율과 조금 다를 수 있어요 · ${i.source === 'er'
+          ? '<a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a>' : '유럽중앙은행 기준 (Frankfurter)'}</span>`;
+      };
+      const paintQuick = () => {
+        const c = sel.value;
+        quick.innerHTML = (FX_QUICK[c] || [1, 10, 100, 1000]).map((v) => `<button type="button" class="filter" data-v="${v}">${esc(fmtMoney(v, c))}</button>`).join('');
+      };
+      a.addEventListener('input', () => { last = 'a'; calc(); });
+      k.addEventListener('input', () => { last = 'k'; calc(); });
+      sel.addEventListener('change', () => { paintQuick(); paintMeta(); calc(); });
+      quick.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; a.value = fmtF(b.dataset.v); last = 'a'; calc(); });
+      $('[data-fx-refresh]', root).addEventListener('click', async (e) => {
+        const b = e.currentTarget; b.disabled = true; b.textContent = '받는 중…';
+        try { await FX.load(true); toast('최신 시세를 받았어요 💱'); } catch (err) { toast('시세를 받지 못했어요: ' + err.message, 'error'); }
+        b.disabled = false; b.textContent = '🔄 시세 새로 받기'; paintMeta(); calc();
+      });
+      paintQuick(); paintMeta();
+      FX.load().then(() => { paintMeta(); calc(); }).catch(() => { meta.textContent = '환율을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'; });
+      setTimeout(() => a.focus(), 60);
+    });
   }
 
   function tabChecklist(t) {
@@ -1259,6 +1391,8 @@
             '분류: <i>숙박</i> · 숙소 이름: <i>호텔 닛코 후쿠오카</i><br>체크인: <i>1월 12일 15:00</i> → 체크아웃: <i>1월 15일 11:00</i><br>숙박비: <i>45000</i> → 경비에도 "숙박"으로 들어가요')}
           ${card('💰', '경비', '일정에 적은 비용이 날짜별·분류별로 자동으로 모여요. 일정에 없는 지출(유심, 환전 수수료, 간식 등)만 <b>＋ 지출 추가</b>로 적으면 돼요. 🔗 표시된 건 누르면 원래 일정이 열려요.',
             '무엇에: <i>유심 2개</i> · 금액: <i>1200</i> · 통화: <i>JPY</i> · 날짜: <i>1월 12일</i>')}
+          ${card('💱', '환율 계산기', '여행 상단의 <b>💱 환율</b> 또는 경비 탭의 <b>💱 환율 계산기</b>를 누르세요. 엔화를 적으면 원화가, 원화를 적으면 엔화가 바로 계산돼요. 경비 탭은 총액·분류별·항목마다 원화로 환산해서 보여줘요.',
+            '쇼핑하다가: <i>3,980엔</i> 입력 → <i>≈ 36,000원</i><br>시세는 하루 한 번 갱신돼요 (은행·카드 환율과 조금 다를 수 있어요)')}
           ${card('🎒', '준비물', '챙길 것을 한 줄씩 적고, 가방에 넣으면 동그라미를 톡 눌러 체크! 위의 이름 버튼으로 사람별로 볼 수 있어요.',
             '챙길 것: <i>기저귀</i> · 누구 거: <i>단우</i> · 몇 개: <i>10</i>')}
           ${card('📸', '사진 · 추억', '<b>사진·추억</b> 탭에서 일차별 <b>📷 사진 올리기</b>를 누르면 여러 장을 한 번에 올릴 수 있어요. 구글 드라이브 "가족여행" 폴더에 날짜별로 정리돼요.',
@@ -1340,6 +1474,7 @@
       }
       case 'settings': openSettings(); break;
       case 'sync': syncNow(); break;
+      case 'fx': openFx(el.dataset.cur); break;
       case 'reload': reload(); break;
     }
   });
