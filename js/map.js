@@ -59,6 +59,9 @@ window.FT_MAP = (function () {
       const color = dayColor(g.day);
       const pts = g.points.filter(hasCoord);
       const line = pts.map((p) => [+p.lat, +p.lng]);
+      // 숙소에서 출발 / 숙소로 귀가 (바로 옆이 이미 같은 자리면 생략)
+      if (line.length && g.start && hasCoord(g.start) && !near(g.start, pts[0])) line.unshift([+g.start.lat, +g.start.lng]);
+      if (line.length && g.end && hasCoord(g.end) && !near(g.end, pts[pts.length - 1])) line.push([+g.end.lat, +g.end.lng]);
       if (line.length > 1) {
         L.polyline(line, { color: '#fff', weight: 9, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(map);
         L.polyline(line, { color, weight: 5, opacity: 0.9, dashArray: '2 10', lineCap: 'round', lineJoin: 'round' }).addTo(map);

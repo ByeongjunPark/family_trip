@@ -60,7 +60,7 @@ h1, h2 { font-family: var(--serif); }
 .brand-text { font-family: var(--serif); }
 .brand-text b { color: var(--terra-d); }
 .nav { display: flex; gap: 4px; }
-.nav a { padding: 8px 14px; border-radius: 999px; color: var(--ink-2); font-weight: 500; font-size: 15px; transition: background .2s; }
+.nav a { padding: 8px 14px; border-radius: 999px; color: var(--ink-2); font-weight: 500; font-size: 15px; transition: background .2s; white-space: nowrap; }
 .nav a:hover { background: var(--sand); }
 .nav a.on { background: var(--ink); color: var(--paper); }
 .top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
@@ -74,6 +74,8 @@ h1, h2 { font-family: var(--serif); }
 .sync-btn:disabled { opacity: .75; cursor: progress; }
 .sync-ico { display: inline-block; font-size: 15px; }
 .sync-btn.spinning .sync-ico { animation: ft-spin 1s linear infinite; }
+@media (max-width: 960px) { .mode-pill { display: none; } }
+@media (max-width: 820px) { .brand-text { display: none; } }
 @keyframes ft-spin { to { transform: rotate(360deg); } }
 
 /* ── buttons ── */
@@ -442,6 +444,8 @@ li.done .ci-name { color: var(--muted); text-decoration: line-through; text-deco
 .stop-main strong { font-size: 15px; }
 .stop-main small { font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stop.nogeo small { color: var(--terra-d); }
+.stop.stay-row .stop-n { background: #fff; border: 2px solid var(--c); font-size: 14px; }
+.stop.stay-row .stop-time { color: #5B5592; }
 .go-btn { flex: none; background: var(--sand); color: var(--ink); font-weight: 700; font-size: 13px; padding: 8px 14px; border-radius: 999px; }
 .go-btn:hover { background: var(--terra); color: #fff; }
 

@@ -832,12 +832,20 @@
   }
 
   // 하루 끝: 그날 밤 묵는 숙소 (체크인 날짜 ≤ 이날 < 체크아웃 날짜)
-  function nightStay(t, date) {
-    if (!date) return '';
-    const stays = ofTrip('accommodations', t.id).filter((a) => {
+  // 그날 밤 묵는 숙소들 (체크인 날짜 ≤ date < 체크아웃 날짜)
+  function staysOn(t, date) {
+    if (!date) return [];
+    return ofTrip('accommodations', t.id).filter((a) => {
       const ci = String(a.check_in || '').slice(0, 10), co = String(a.check_out || '').slice(0, 10);
       return ci && ci <= date && (co ? date < co : date === ci);
     });
+  }
+  // 하루 동선의 시작(전날 밤 숙소)과 끝(그날 밤 숙소)
+  const dayStart = (t, date) => (date ? staysOn(t, addDays(date, -1)).find((a) => window.FT_MAP.hasCoord(a)) : null) || null;
+  const dayEnd = (t, date) => staysOn(t, date).find((a) => window.FT_MAP.hasCoord(a)) || null;
+
+  function nightStay(t, date) {
+    const stays = staysOn(t, date);
     return stays.map((a) => `<a class="night-stay" href="#/trip/${encodeURIComponent(t.id)}/accommodations">🌙 오늘 밤 숙소 <b>${esc(a.name)}</b><span>→</span></a>`).join('');
   }
 
@@ -899,7 +907,7 @@
           return `
           <div class="stop-day">
             <h3 style="--c:${window.FT_MAP.dayColor(d)}"><i></i>${d ? `${d}일차 · ${esc(fmtMD(dateOf(d)))}` : '날짜 미정'}</h3>
-            <ol class="stops">${byDay[dk].map((s) => {
+            <ol class="stops">${stayRow(d ? dayStart(t, dateOf(d)) : null, '숙소에서 출발', d)}${byDay[dk].map((s) => {
               const ok = window.FT_MAP.hasCoord(s);
               return `
               <li class="stop ${ok ? '' : 'nogeo'}" style="--c:${window.FT_MAP.dayColor(d)}">
@@ -911,10 +919,24 @@
                 </div>
                 ${ok ? `<a class="go-btn" href="${esc(window.FT_MAP.directionsUrl(s.lat, s.lng))}" target="_blank" rel="noopener" data-stop>길찾기</a>` : ''}
               </li>`;
-            }).join('')}</ol>
+            }).join('')}${stayRow(d ? dayEnd(t, dateOf(d)) : null, '숙소로 돌아오기', d)}</ol>
           </div>`;
         }).join('') || emptyBox('🗺️', '일정을 추가하면 이동 동선이 지도에 그려져요.')}
       </div>`;
+  }
+
+  // 지도 아래 목록: 하루의 시작/끝 숙소 줄
+  function stayRow(a, label, d) {
+    if (!a) return '';
+    return `
+      <li class="stop stay-row" style="--c:${window.FT_MAP.dayColor(d)}">
+        <span class="stop-n">🏨</span>
+        <div class="stop-main" data-action="focus" data-id="${esc(a.id)}" tabindex="0">
+          <div class="stop-time">${esc(label)}</div>
+          <strong>${esc(a.name)}</strong>
+        </div>
+        <a class="go-btn" href="${esc(window.FT_MAP.directionsUrl(a.lat, a.lng))}" target="_blank" rel="noopener" data-stop>길찾기</a>
+      </li>`;
   }
 
   function mountTripMap() {
@@ -935,6 +957,14 @@
       popup: `<div class="pop"><div class="pop-day">🏨 숙소</div><strong>${esc(a.name)}</strong>${a.check_in ? `<div class="pop-loc">${esc(fmtDT(a.check_in))} 체크인</div>` : ''}
         ${window.FT_MAP.hasCoord(a) ? `<a class="pop-go" href="${esc(window.FT_MAP.directionsUrl(a.lat, a.lng))}" target="_blank" rel="noopener">🧭 길찾기</a>` : ''}</div>`,
     }));
+    // 하루는 전날 밤 숙소에서 시작해 그날 밤 숙소에서 끝난다 → 동선 앞뒤에 숙소를 잇는다
+    Object.values(groups).forEach((g) => {
+      if (!g.day) return;
+      const date = dateOf(g.day);
+      const s = dayStart(t, date), e = dayEnd(t, date);
+      if (s) g.start = { lat: s.lat, lng: s.lng };
+      if (e) g.end = { lat: e.lat, lng: e.lng };
+    });
     window.FT_MAP.mountTrip(el, Object.values(groups).sort((a, b) => (a.day || 999) - (b.day || 999)), stays);
   }
 
