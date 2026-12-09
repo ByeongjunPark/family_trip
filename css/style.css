@@ -406,6 +406,8 @@ li.done .ci-name { color: var(--muted); text-decoration: line-through; text-deco
 .pin-wrap, .arrow-wrap, .me-wrap { background: none; border: 0; }
 .pin { width: 34px; height: 34px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--c); border: 3px solid #fff; box-shadow: 0 4px 10px rgba(74, 52, 40, .35); display: grid; place-items: center; }
 .pin span { transform: rotate(45deg); color: #fff; font-weight: 800; font-size: 14px; }
+.pin.multi span { font-size: 11px; letter-spacing: -.5px; white-space: nowrap; }
+.pop-sep { border: 0; border-top: 1px dashed var(--line); margin: 10px 0; }
 .pin.stay { background: #fff; border-color: var(--ink); }
 .pin.stay span { font-size: 15px; }
 .route-arrow { color: var(--c); font-size: 13px; line-height: 18px; text-align: center; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }

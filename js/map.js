@@ -34,13 +34,18 @@ window.FT_MAP = (function () {
     return map;
   }
 
-  function pin(label, color, extra = '') {
+  // shift: 같은 자리에 이미 핀이 있을 때 옆으로 비키는 칸 수 (0 = 제자리)
+  function pin(label, color, extra = '', shift = 0) {
+    const dx = shift ? (shift % 2 ? -1 : 1) * Math.ceil(shift / 2) * 22 : 0;
     return L.divIcon({
       className: 'pin-wrap',
       html: `<div class="pin ${extra}" style="--c:${color}"><span>${label}</span></div>`,
-      iconSize: [34, 42], iconAnchor: [17, 40], popupAnchor: [0, -36],
+      iconSize: [34, 42], iconAnchor: [17 - dx, 40], popupAnchor: [dx, -36],
     });
   }
+  // 약 30m 이내면 같은 자리로 본다
+  const near = (a, b) => Math.abs(+a.lat - +b.lat) < 0.0003 && Math.abs(+a.lng - +b.lng) < 0.0003;
+  let taken = [];
 
   /**
    * groups: [{ day, points: [{ id, lat, lng, n, popup }] }]
@@ -49,6 +54,7 @@ window.FT_MAP = (function () {
   function mountTrip(el, groups, stays) {
     if (!base(el)) return;
     const bounds = [];
+    taken = [];
     groups.forEach((g) => {
       const color = dayColor(g.day);
       const pts = g.points.filter(hasCoord);
@@ -66,13 +72,29 @@ window.FT_MAP = (function () {
           L.marker(mid, { interactive: false, icon: L.divIcon({ className: 'arrow-wrap', html: `<div class="route-arrow" style="--c:${color};transform:rotate(${deg}deg)">➤</div>`, iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map);
         }
       }
+      // 같은 날 같은 자리(약 30m 이내)의 일정은 핀 하나로 묶는다: "2·3", 연속 3개 이상은 "2~4"
+      const spots = [];
       pts.forEach((p) => {
-        const m = L.marker([+p.lat, +p.lng], { icon: pin(p.n, color), riseOnHover: true }).addTo(map).bindPopup(p.popup, { maxWidth: 260 });
-        markers[p.id] = m; bounds.push([+p.lat, +p.lng]);
+        const s = spots.find((x) => near(x, p));
+        if (s) s.items.push(p); else spots.push({ lat: +p.lat, lng: +p.lng, items: [p] });
+      });
+      spots.forEach((s) => {
+        const nums = s.items.map((p) => p.n);
+        const consecutive = nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
+        const label = nums.length === 1 ? nums[0] : consecutive && nums.length > 2 ? `${nums[0]}~${nums[nums.length - 1]}` : nums.join('·');
+        // 다른 날 핀이 이미 그 자리에 있으면 옆으로 살짝 비켜 둘 다 보이게
+        const k = taken.filter((t) => near(t, s)).length;
+        taken.push(s);
+        const popup = s.items.map((p) => p.popup).join('<hr class="pop-sep">');
+        const m = L.marker([s.lat, s.lng], { icon: pin(label, color, nums.length > 1 ? 'multi' : '', k), riseOnHover: true }).addTo(map).bindPopup(popup, { maxWidth: 260 });
+        s.items.forEach((p) => { markers[p.id] = m; });
+        bounds.push([s.lat, s.lng]);
       });
     });
     stays.filter(hasCoord).forEach((s) => {
-      const m = L.marker([+s.lat, +s.lng], { icon: pin('🏨', '#4A3428', 'stay'), zIndexOffset: -100 }).addTo(map).bindPopup(s.popup, { maxWidth: 260 });
+      const k = taken.filter((t) => near(t, s)).length;
+      taken.push(s);
+      const m = L.marker([+s.lat, +s.lng], { icon: pin('🏨', '#4A3428', 'stay', k), zIndexOffset: -100 }).addTo(map).bindPopup(s.popup, { maxWidth: 260 });
       markers[s.id] = m; bounds.push([+s.lat, +s.lng]);
     });
     if (bounds.length === 1) map.setView(bounds[0], 14);
