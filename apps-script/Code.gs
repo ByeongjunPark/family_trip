@@ -69,6 +69,8 @@ function doPost(e) {
   try {
     body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     checkToken_(body.token);
+    // 길찾기는 시트를 고치지 않으므로 잠금 없이 처리
+    if (body.action === 'routes') return json_({ ok: true, data: routes_(body.segs || []) });
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
@@ -618,6 +620,45 @@ function fixFarCoords_() {
   });
   Logger.log('엉뚱한 지도 위치 정리: ' + fixed + '개');
   return fixed;
+}
+
+/* ───────────────────────── 길찾기 (지도 동선을 실제 길로) ───────────────────────── */
+
+/**
+ * segs: [{ a:{lat,lng}, b:{lat,lng} }] (최대 25개) → [{ poly, mode, mins, km } | { none: true }]
+ * 1.5km 이하는 걷기 먼저, 그 밖엔 자동차 → 대중교통 → 걷기 순으로 시도한다.
+ * (한국은 구글 자동차 길찾기가 막혀 있어 대중교통/걷기로 나오거나, 안 나오면 웹에서 직선으로 그린다)
+ * 결과는 6시간 캐시. 웹은 받은 결과를 기기에 저장해 다시 묻지 않는다.
+ */
+function routes_(segs) {
+  const cache = CacheService.getScriptCache();
+  const M = Maps.DirectionFinder.Mode;
+  return segs.slice(0, 25).map(function (s) {
+    if (!s || !hasCoord_(s.a || {}) || !hasCoord_(s.b || {})) return { none: true };
+    const a = { lat: Number(s.a.lat), lng: Number(s.a.lng) }, b = { lat: Number(s.b.lat), lng: Number(s.b.lng) };
+    const key = 'rt:' + [a.lat, a.lng, b.lat, b.lng].map(function (n) { return n.toFixed(5); }).join(',');
+    const hit = cache.get(key);
+    if (hit) return JSON.parse(hit);
+    const dist = distanceKm_(a, b);
+    const modes = dist <= 1.5 ? ['WALKING', 'DRIVING'] : ['DRIVING', 'TRANSIT', 'WALKING'];
+    let out = { none: true };
+    for (let i = 0; i < modes.length; i++) {
+      if (modes[i] === 'WALKING' && dist > 8) continue; // 너무 먼 걷기 경로는 의미 없음
+      try {
+        const r = Maps.newDirectionFinder().setOrigin(a.lat, a.lng).setDestination(b.lat, b.lng)
+          .setMode(M[modes[i]]).setLanguage('ko').getDirections();
+        if (r && r.status === 'OK' && r.routes && r.routes.length) {
+          const rt = r.routes[0];
+          let sec = 0, m = 0;
+          (rt.legs || []).forEach(function (l) { sec += (l.duration && l.duration.value) || 0; m += (l.distance && l.distance.value) || 0; });
+          out = { poly: rt.overview_polyline.points, mode: modes[i], mins: Math.max(1, Math.round(sec / 60)), km: Math.round(m / 100) / 10 };
+          break;
+        }
+      } catch (e) { /* 할당량 초과 등 → 다음 방법 */ }
+    }
+    try { cache.put(key, JSON.stringify(out), 21600); } catch (e) { /* 너무 긴 경로 */ }
+    return out;
+  });
 }
 
 /* ───────────────────────── Geocoding ───────────────────────── */

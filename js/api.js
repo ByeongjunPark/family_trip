@@ -68,6 +68,8 @@ window.FT_API = (function () {
     async removeTrip(id) { requireLive(); await post({ action: 'deleteTrip', id }); },
     /** 서버 정리(컬럼·연동·좌표) → { stays, budget, coords, filled, schema_version } */
     async sync() { requireLive(); return (await post({ action: 'sync' })).report || {}; },
+    /** 도로 경로 (구글 길찾기): segs [{a:{lat,lng}, b:{lat,lng}}] → [{ poly, mode, mins, km } | { none: true }] */
+    async routes(segs) { requireLive(); return (await post({ action: 'routes', segs })).data || []; },
     /** payload: { trip_id, day, date, filename, mime, data(base64), caption, uploaded_by } */
     async uploadPhoto(payload) { requireLive(); return (await post({ action: 'uploadPhoto', ...payload })).row; },
     async searchPlaces(q, country) { requireLive(); return (await getJSON({ action: 'geocode', q, country: country || '' })).data || []; },

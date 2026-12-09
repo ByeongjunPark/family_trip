@@ -965,7 +965,7 @@
       if (s) g.start = { lat: s.lat, lng: s.lng };
       if (e) g.end = { lat: e.lat, lng: e.lng };
     });
-    window.FT_MAP.mountTrip(el, Object.values(groups).sort((a, b) => (a.day || 999) - (b.day || 999)), stays);
+    window.FT_MAP.mountTrip(el, Object.values(groups).sort((a, b) => (a.day || 999) - (b.day || 999)), stays, API.isLive() ? API.routes : null);
   }
 
   function tripCoord(t) {
